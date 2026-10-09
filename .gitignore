@@ -1,0 +1,70 @@
+# Rider App KMP — Git ignore rules
+# Only ignore generated, machine-local, or secret files.
+# Never ignore: gradlew, gradlew.bat, gradle/wrapper/*, gradle/libs.versions.toml,
+# build scripts, sources, tests, CI workflows, .opencode/ agent+skill definitions,
+# or docs/blueprint material.
+
+# --- Gradle / Kotlin ---
+.gradle/
+build/
+**/build/
+.kotlin/
+# Kotlin/Native per-project toolchain state (if it ever appears outside ~/.konan)
+.konan/
+
+# --- Android / JVM ---
+local.properties
+*.cxx/
+.externalNativeBuild/
+captures/
+*.hprof
+# APK/AAB outputs are produced under build/ (already ignored); these catch strays
+*.apk
+*.aab
+*.ap_
+
+# --- IDE / editor ---
+.idea/
+*.iml
+out/
+*.swp
+*.tmp
+*~
+
+# --- Secrets, credentials, signing material (never commit) ---
+.env
+.env.*
+!.env.example
+secrets.properties
+google-services.json
+GoogleService-Info.plist
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.mobileprovision
+
+# --- Xcode / iOS ---
+DerivedData/
+**/xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+# CocoaPods (not used yet; ignore only generated dirs, keep Podfile + Podfile.lock tracked)
+Pods/
+# Swift Package Manager build state (keep Package.resolved tracked if added later)
+.build/
+SourcePackages/
+
+# --- Node tooling (opencode plugin deps; nested .opencode/.gitignore also covers these) ---
+node_modules/
+
+# --- OS / macOS / temporary ---
+.DS_Store
+._*
+*.log
