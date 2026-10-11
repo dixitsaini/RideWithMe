@@ -144,4 +144,86 @@ class LogSanitizerTest {
             LogSanitizer.sanitizeMessage("longitude=77.595"),
         )
     }
+
+    // --- Regression: partial-redaction caveats found in the hardening review ---
+
+    @Test
+    fun `sanitizeMessage redacts bearer scheme credential that follows a sensitive key`() {
+        val sanitized = LogSanitizer.sanitizeMessage("Authorization: Bearer fakeJwtAbc123 screen=home")
+        assertFalse(sanitized.contains("fakeJwtAbc123"), "credential leaked: $sanitized")
+        assertTrue(sanitized.contains("screen=home"), "diagnostic context lost: $sanitized")
+        assertTrue(sanitized.contains(LogSanitizer.REDACTED))
+    }
+
+    @Test
+    fun `sanitizeMessage redacts comma separated coordinate list without quotes`() {
+        val sanitized = LogSanitizer.sanitizeMessage("lat=1.1111, 2.2222")
+        assertFalse(sanitized.contains("1.1111"), "first coordinate leaked: $sanitized")
+        assertFalse(sanitized.contains("2.2222"), "second coordinate leaked: $sanitized")
+    }
+
+    @Test
+    fun `sanitizeMessage redacts space separated coordinate list without quotes`() {
+        val sanitized = LogSanitizer.sanitizeMessage("gps: 1.1111 2.2222")
+        assertFalse(sanitized.contains("1.1111"), "first coordinate leaked: $sanitized")
+        assertFalse(sanitized.contains("2.2222"), "second coordinate leaked: $sanitized")
+    }
+
+    @Test
+    fun `sanitizeMessage keeps later pairs when a sensitive value is a multi word list`() {
+        val sanitized = LogSanitizer.sanitizeMessage("token: Bearer fakeTokenZx9 screen=login errorCode=401")
+        assertFalse(sanitized.contains("fakeTokenZx9"), "credential leaked: $sanitized")
+        assertTrue(sanitized.contains("screen=login"), "diagnostic context lost: $sanitized")
+        assertTrue(sanitized.contains("errorCode=401"), "diagnostic context lost: $sanitized")
+    }
+
+    @Test
+    fun `sanitizeParams scrubs sensitive pairs embedded in non-sensitive values`() {
+        val input =
+            mapOf(
+                "detail" to "token=fakeTokenQq7",
+                "screen" to "home",
+            )
+        val result = LogSanitizer.sanitizeParams(input)
+
+        assertFalse(result["detail"].orEmpty().contains("fakeTokenQq7"), "embedded secret leaked: ${result["detail"]}")
+        assertTrue(result["detail"].orEmpty().contains(LogSanitizer.REDACTED))
+        assertEquals("home", result["screen"])
+    }
+
+    @Test
+    fun `sanitizeMessage does not redact unrelated non sensitive content`() {
+        val sanitized = LogSanitizer.sanitizeMessage("route replan attempt=2 screen=home durationMs=840")
+        assertEquals("route replan attempt=2 screen=home durationMs=840", sanitized)
+    }
+
+    @Test
+    fun `sanitizeMessage stops at end of line instead of swallowing later lines`() {
+        val sanitized = LogSanitizer.sanitizeMessage("token=fakeTokenMn4\nscreen=home")
+        assertEquals("token=${LogSanitizer.REDACTED}\nscreen=home", sanitized)
+    }
+
+    @Test
+    fun `sanitizeMessage redacts an unterminated quoted value to the end of its line`() {
+        val sanitized = LogSanitizer.sanitizeMessage("location: \"1.1111, 2.2222\nscreen=home")
+        assertFalse(sanitized.contains("1.1111"), "coordinate leaked: $sanitized")
+        assertFalse(sanitized.contains("2.2222"), "coordinate leaked: $sanitized")
+        assertTrue(sanitized.contains("screen=home"), "diagnostic context lost: $sanitized")
+    }
+
+    @Test
+    fun `sanitizeMessage redacts sensitive pairs nested inside JSON objects`() {
+        val sanitized = LogSanitizer.sanitizeMessage("""{"user":{"token":"fakeTokenVv3","screen":"home"}}""")
+        assertFalse(sanitized.contains("fakeTokenVv3"), "nested credential leaked: $sanitized")
+        assertTrue(sanitized.contains("\"screen\":\"home\""), "diagnostic context lost: $sanitized")
+    }
+
+    @Test
+    fun `sanitizeMessage redacts sensitive values inside URL query strings`() {
+        val sanitized =
+            LogSanitizer.sanitizeMessage("route url=https://maps.example.test/r?lat=1.1111&lon=2.2222")
+        assertFalse(sanitized.contains("1.1111"), "coordinate leaked: $sanitized")
+        assertFalse(sanitized.contains("2.2222"), "coordinate leaked: $sanitized")
+        assertTrue(sanitized.contains(LogSanitizer.REDACTED))
+    }
 }

@@ -23,3 +23,6 @@ Approved as the Brick 0 baseline implementation of confirmed D-012; revisit at t
 - Positive: minimal review surface, fast local iteration, reversible.
 - Negative/trade-offs: layer rules are convention-only until modules exist; dependents could accidentally couple layers (mitigated by review + tests).
 - Follow-up work: extract `core:*`/`feature:*` modules when a real boundary pressure appears; keep ADR updated.
+- Update 2026-10-11: the first split happened for toolchain reasons, not boundary pressure — AGP 9
+  requires the Android entry point in its own module. See **ADR-009** for the `:androidApp` +
+  `:composeApp` structure now in place. The criteria above still govern any further splits.

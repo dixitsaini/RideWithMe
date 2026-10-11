@@ -8,6 +8,20 @@ androidx-activityCompose = "1.13.0"
 jetbrains-navigation = "2.9.2"
 junit = "4.13.2"
 ktlint = "14.2.0"
+# Koin: current stable line; built with Kotlin 2.3.20 (forward-compatible with 2.4.21).
+# One version for all io.insert-koin artifacts — mixing versions is unsupported.
+koin = "4.2.2"
+# Fused location provider (Android only). Latest release on maven.google.com (2026-06-25).
+playServicesLocation = "21.4.0"
+# Test-only: runTest for suspend-driven ViewModels in commonTest (aligned with
+# the coroutines line CMP 1.12.1 / Koin 4.2.2 resolve; Gradle picks the highest
+# transitive core if the platform brings a newer one).
+kotlinx-coroutines = "1.10.2"
+# Google Maps Compose (Android only, brick 3): latest stable per Maven Central
+# (2026-10-08); built with Kotlin 2.4.20 against Compose BOM 2026.09.00 — matches
+# our Kotlin 2.4.21 / CMP 1.12.1 line. Pulls Maps SDK for Android + maps-utils
+# transitively (no separate play-services-maps pin needed).
+mapsCompose = "9.0.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -21,9 +35,16 @@ compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-mu
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }
 compose-ui-tooling-preview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "compose-multiplatform" }
 compose-desktop = { module = "org.jetbrains.compose.desktop:desktop", version.ref = "compose-multiplatform" }
+koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
+koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
+koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
+play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+maps-compose = { module = "com.google.maps.android:maps-compose", version.ref = "mapsCompose" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

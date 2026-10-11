@@ -27,3 +27,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "RiderApp"
 include(":composeApp")
+include(":androidApp")

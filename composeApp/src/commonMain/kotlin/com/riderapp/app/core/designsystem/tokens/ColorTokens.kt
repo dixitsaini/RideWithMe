@@ -21,19 +21,23 @@ object ColorTokens {
     // Surfaces
     val SurfaceLight = Color(0xFFFBFDF8)
     val SurfaceVariantLight = Color(0xFFDCE5DC)
+    val SurfaceElevatedLight = Color(0xFFF1F4EF)
     val OnSurfaceLight = Color(0xFF191C1A)
     val OnSurfaceVariantLight = Color(0xFF414942)
     val BackgroundLight = Color(0xFFFBFDF8)
     val OnBackgroundLight = Color(0xFF191C1A)
     val OutlineLight = Color(0xFF717972)
+    val OutlineVariantLight = Color(0xFFCDD4CC)
 
     val SurfaceDark = Color(0xFF111412)
     val SurfaceVariantDark = Color(0xFF414942)
+    val SurfaceElevatedDark = Color(0xFF1D211E)
     val OnSurfaceDark = Color(0xFFE1E4DE)
     val OnSurfaceVariantDark = Color(0xFFC1C9C0)
     val BackgroundDark = Color(0xFF111412)
     val OnBackgroundDark = Color(0xFFE1E4DE)
     val OutlineDark = Color(0xFF8B938A)
+    val OutlineVariantDark = Color(0xFF3F4942)
 
     // Status: danger / warning / info (used by error & offline primitives)
     val DangerLight = Color(0xFFBA1A1A)
@@ -51,4 +55,18 @@ object ColorTokens {
 
     val InfoLight = Color(0xFF00639A)
     val InfoDark = Color(0xFF8FCDFF)
+
+    val SuccessLight = Color(0xFF006B41)
+    val SuccessDark = Color(0xFF61DDA6)
+
+    // Data freshness states (blueprint 01 §4, 07 §7.2). Never the sole signal:
+    // freshness is always paired with a text label.
+    val LiveLight = Color(0xFF006A6E)
+    val LiveDark = Color(0xFF4FD8DC)
+
+    val StaleLight = Color(0xFF6E5A3E)
+    val StaleDark = Color(0xFFD8C18E)
+
+    val UnavailableLight = Color(0xFF5E615C)
+    val UnavailableDark = Color(0xFFBEC6BD)
 }

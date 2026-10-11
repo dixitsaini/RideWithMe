@@ -1,20 +1,30 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
-import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+// Shared KMP/Compose module (ADR-009). The Android application entry point lives
+// in :androidApp; this module only produces shared code + the iOS framework and
+// the desktop application. The Android target uses the official Android-KMP
+// library plugin (com.android.kotlin.multiplatform.library) required by AGP 9+.
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
-    alias(libs.plugins.androidApplication)
+    alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
 }
 
 kotlin {
-    @OptIn(ExperimentalKotlinGradlePluginApi::class)
-    androidTarget {
+    android {
+        namespace = "com.riderapp.app.shared"
+        compileSdk = 37
+        minSdk = 26
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
+        androidResources {
+            enable = true
+        }
+        // Host-side (JVM) unit tests are disabled by default in this plugin.
+        withHostTestBuilder {}.configure {}
     }
 
     // iosX64 (x86_64 simulator) is intentionally absent: CMP 1.12.1 publishes klibs only
@@ -40,49 +50,31 @@ kotlin {
             implementation(libs.compose.components.resources)
             implementation(libs.compose.ui.tooling.preview)
             implementation(libs.jetbrains.navigation.compose)
+            // DI (D-017): koin-compose / koin-compose-viewmodel transitively bring
+            // koin-core-viewmodel + the JetBrains multiplatform lifecycle ViewModel.
+            implementation(libs.koin.core)
+            implementation(libs.koin.compose)
+            implementation(libs.koin.compose.viewmodel)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidMain").dependencies {
+            // Fused location provider for the Android LocationProvider adapter (D-018).
+            implementation(libs.play.services.location)
+            // Activity Result API for the foreground permission-request bridge.
             implementation(libs.androidx.activity.compose)
+            // Google Maps Compose renderer (brick 3, D-020). Android-only source set:
+            // this library must never leak into commonMain.
+            implementation(libs.maps.compose)
         }
-        getByName("androidUnitTest").dependencies {
+        getByName("androidHostTest").dependencies {
             implementation(libs.junit)
         }
         getByName("desktopMain").dependencies {
             implementation(libs.compose.desktop)
         }
-    }
-}
-
-android {
-    namespace = "com.riderapp.app"
-    compileSdk = 37
-
-    defaultConfig {
-        applicationId = "com.riderapp.dev"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.1-dev"
-    }
-
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 

@@ -27,4 +27,26 @@ class PrintAppLoggerTest {
         assertFalse(output.contains("77.59"))
         assertTrue(output.contains(LogSanitizer.REDACTED))
     }
+
+    @Test
+    fun `output never leaks secrets embedded in free form messages or param values`() {
+        val logger = PrintAppLogger()
+        val originalOut = System.out
+        val buffer = ByteArrayOutputStream()
+        try {
+            System.setOut(PrintStream(buffer))
+            logger.info(
+                "Authorization: Bearer fakeJwtAbc123",
+                mapOf("detail" to "latitude=1.1111, 2.2222", "screen" to "home"),
+            )
+        } finally {
+            System.setOut(originalOut)
+        }
+        val output = buffer.toString()
+        assertFalse(output.contains("fakeJwtAbc123"), "credential leaked: $output")
+        assertFalse(output.contains("1.1111"), "coordinate leaked: $output")
+        assertFalse(output.contains("2.2222"), "coordinate leaked: $output")
+        assertTrue(output.contains("screen=home"), "diagnostic context lost: $output")
+        assertTrue(output.contains(LogSanitizer.REDACTED))
+    }
 }

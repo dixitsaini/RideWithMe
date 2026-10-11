@@ -4,25 +4,54 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Spacing and shape tokens. Ride-critical UI will need large touch targets;
- * [TouchTargetMin] records the 48dp accessibility floor from the start.
+ * Spacing tokens following the blueprint scale exactly (blueprint 01 §4):
+ * 4 / 8 / 12 / 16 / 24 / 32 dp, named by their value so call sites are
+ * unambiguous. [S2] is a documented hairline extension for dividers and thin
+ * visual separations only. Feature code must use these tokens, never raw dp
+ * values, so spacing stays consistent across screens.
  */
 object Spacing {
-    val Xxs: Dp = 2.dp
-    val Xs: Dp = 4.dp
-    val Sm: Dp = 8.dp
-    val Md: Dp = 16.dp
-    val Lg: Dp = 24.dp
-    val Xl: Dp = 32.dp
-    val Xxl: Dp = 48.dp
+    /** Hairline (documented extension below the blueprint scale): dividers only. */
+    val S2: Dp = 2.dp
+
+    val S4: Dp = 4.dp
+    val S8: Dp = 8.dp
+    val S12: Dp = 12.dp
+    val S16: Dp = 16.dp
+    val S24: Dp = 24.dp
+    val S32: Dp = 32.dp
 }
 
+/**
+ * Shape roles (blueprint 07 §7.2): small controls, cards/sheets, dialogs, pills.
+ * MaterialTheme's Shapes are wired to these in the theme; components should use
+ * MaterialTheme.shapes rather than constructing corner radii inline.
+ */
 object Shape {
+    /** Small controls: buttons, chips, text fields. */
     val CornerRadiusSm: Dp = 8.dp
+
+    /** Cards and sheets. */
     val CornerRadiusMd: Dp = 12.dp
+
+    /** Dialogs and large surfaces. */
     val CornerRadiusLg: Dp = 16.dp
+
+    /** Pills and fully rounded chips (clamped to half the component height). */
+    val CornerRadiusPill: Dp = 50.dp
 }
 
 object Size {
+    /** Accessibility floor for interactive touch targets (blueprint 01 §4). */
     val TouchTargetMin: Dp = 48.dp
+
+    /** Standard loading indicator diameter. */
+    val IndicatorMd: Dp = 48.dp
+
+    /**
+     * Max readable width for centered content columns on wide windows
+     * (tablet/desktop/landscape). Not a screen-size assumption: content
+     * still fills narrower screens.
+     */
+    val ContentMaxWidth: Dp = 480.dp
 }

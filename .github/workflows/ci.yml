@@ -29,10 +29,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Android debug APK
-        run: ./gradlew :composeApp:assembleDebug --warning-mode none
+        run: ./gradlew :androidApp:assembleDebug --warning-mode none
 
-      - name: Run unit tests (Android + desktop)
-        run: ./gradlew :composeApp:testDebugUnitTest :composeApp:desktopTest --warning-mode none
+      - name: Run unit tests (Android host + desktop)
+        run: ./gradlew :composeApp:testAndroidHostTest :composeApp:desktopTest --warning-mode none
 
       - name: Run ktlint
         run: ./gradlew ktlintCheck --warning-mode none
@@ -44,5 +44,7 @@ jobs:
           name: test-reports
           path: |
             composeApp/build/reports/tests/
+            androidApp/build/reports/tests/
             composeApp/build/reports/ktlint/
+            androidApp/build/reports/ktlint/
             build/reports/ktlint/

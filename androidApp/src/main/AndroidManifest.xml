@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Foreground location only (brick 2 / D-018). ACCESS_BACKGROUND_LOCATION
+         is deliberately absent: no background tracking exists or is allowed. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <application
+        android:name=".RiderAppApplication"
+        android:label="Rider App (dev)"
+        android:icon="@drawable/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.RiderApp">
+
+        <!-- Google Maps SDK for Android key (brick 3 / D-021). The value is
+             injected from the untracked local `secrets.properties` file
+             (MAPS_API_KEY) via a Gradle manifest placeholder; it is empty when
+             no local key is configured, which the app surfaces as an explicit
+             "map setup required" state. Never commit a real key here. -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
