@@ -33,6 +33,7 @@ object HomeTestTags {
     const val TITLE = "home_title"
     const val SUBTITLE = "home_subtitle"
     const val OPEN_SHELL_INFO = "home_open_shell_info"
+    const val OPEN_GROUPS = "home_open_groups"
 }
 
 /**
@@ -51,6 +52,7 @@ object HomeTestTags {
 @Composable
 fun HomeScreen(
     onOpenShellInfo: () -> Unit,
+    onOpenGroups: () -> Unit,
     modifier: Modifier = Modifier,
     locationViewModel: LocationViewModel = koinViewModel(),
     mapViewModel: MapViewModel = koinViewModel(),
@@ -105,8 +107,8 @@ fun HomeScreen(
                 )
                 Text(
                     text =
-                        "Groups and rides are planned for later milestones " +
-                            "and are not part of this build yet.",
+                        "Groups are ready — rides, trips and navigation " +
+                            "are planned for later milestones.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -124,6 +126,18 @@ fun HomeScreen(
                     onOpenAppSettings = locationViewModel::onOpenAppSettings,
                     onOpenLocationSettings = locationViewModel::onOpenLocationSettings,
                 )
+                Button(
+                    onClick = onOpenGroups,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag(HomeTestTags.OPEN_GROUPS),
+                ) {
+                    Text(
+                        text = "Groups",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
                 Button(
                     onClick = onOpenShellInfo,
                     modifier =

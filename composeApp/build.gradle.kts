@@ -12,6 +12,17 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+// Force kotlinx-datetime to 0.6.1 to avoid breaking API changes in 0.7.1+.
+// 0.7.1 removed Clock.System and changed Instant class structure.
+configurations.all {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlinx" && requested.name == "kotlinx-datetime") {
+            useVersion("0.6.1")
+            because("0.7.1+ has breaking API changes: Clock.System removed, Instant class structure changed")
+        }
+    }
+}
+
 kotlin {
     android {
         namespace = "com.riderapp.app.shared"
@@ -24,7 +35,13 @@ kotlin {
             enable = true
         }
         // Host-side (JVM) unit tests are disabled by default in this plugin.
-        withHostTestBuilder {}.configure {}
+        withHostTestBuilder {}.configure {
+            // Firestore's FirebaseFirestoreException.Code enum static-init calls
+            // android.util.SparseArray.get, an android.jar stub that otherwise throws
+            // "not mocked" on the JVM. Default values let the enum initialize so the
+            // brick-5 error-mapping tests can construct real SDK exceptions.
+            isReturnDefaultValues = true
+        }
     }
 
     // iosX64 (x86_64 simulator) is intentionally absent: CMP 1.12.1 publishes klibs only
@@ -55,10 +72,13 @@ kotlin {
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
+            // kotlinx-datetime for multiplatform Instant/Clock (brick 4).
+            implementation(libs.kotlinx.datetime)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.kotlinx.datetime)
         }
         getByName("androidMain").dependencies {
             // Fused location provider for the Android LocationProvider adapter (D-018).
@@ -68,14 +88,33 @@ kotlin {
             // Google Maps Compose renderer (brick 3, D-020). Android-only source set:
             // this library must never leak into commonMain.
             implementation(libs.maps.compose)
+            // Firebase Auth + Firestore (brick 4): Android-only, versions come from
+            // the Firebase BoM applied below (see the `dependencies` block).
+            // KTX artifacts removed in BoM v34.0.0; use main module artifacts.
+            implementation(libs.firebase.auth)
+            implementation(libs.firebase.firestore)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
         }
         getByName("desktopMain").dependencies {
             implementation(libs.compose.desktop)
+            // kotlinx-datetime for desktop test runtime (brick 4).
+            implementation(libs.kotlinx.datetime)
+        }
+        getByName("desktopTest").dependencies {
+            implementation(libs.kotlinx.datetime)
         }
     }
+}
+
+// Firebase BoM (brick 4): applied as a platform dependency so the BoM is the single
+// source of truth for firebase-auth / firebase-firestore versions
+// (https://firebase.google.com/docs/android/setup). Declared here rather than inside
+// `sourceSets { ... .dependencies { } }` because the Kotlin source-set dependency DSL
+// does not expose `platform(...)`.
+dependencies {
+    "androidMainImplementation"(platform(libs.firebase.bom))
 }
 
 compose.desktop {

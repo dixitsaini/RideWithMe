@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.composeCompiler) apply false
     alias(libs.plugins.kotlinMultiplatform) apply false
     alias(libs.plugins.ktlint) apply false
+    // Firebase config plugin (brick 4): put on the build classpath here so
+    // :androidApp can apply it conditionally only when google-services.json exists.
+    alias(libs.plugins.google.services) apply false
 }
 
 // ktlint tasks (ktlintCheck / ktlintFormat) apply across all subprojects.

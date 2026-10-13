@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ============================================================
+    // Shared helpers (brick 5)
+    // ============================================================
+    // Access-call budget: 10 per operation, 20 per batch/transaction
+    // (Firebase docs, rules-behavior). Every rule below stays within it;
+    // repeated calls to the same path are cached and cost nothing extra.
+    // ============================================================
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Membership document id mirrors the app's memberDocId(): groupId + '_' + uid.
+    function memberPath(groupId, uid) {
+      return /databases/$(database)/documents/members/$(groupId)_$(uid);
+    }
+
+    function isMember(groupId, uid) {
+      return exists(memberPath(groupId, uid));
+    }
+
+    // exists() first so a non-member costs one call and reads as false
+    // instead of faulting on a null get().
+    function isOwner(groupId, uid) {
+      return isMember(groupId, uid) && get(memberPath(groupId, uid)).data.role == 'OWNER';
+    }
+
+    function validGroupName(name) {
+      return name is string && name.size() > 0 && name.size() <= 50;
+    }
+
+    // ============================================================
+    // User Profiles (brick 4 — unchanged)
+    // ============================================================
+    match /users/{uid} {
+      // Allow the authenticated user to create their own profile
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid;
+
+      // Allow the authenticated user to read their own profile
+      allow read: if request.auth != null && request.auth.uid == uid;
+
+      // Allow the authenticated user to update their own profile (displayName + updatedAt only)
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.createdAt == resource.data.createdAt  // immutable
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 50;
+
+      // Deny delete by default (profiles are retained for audit/history)
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // Groups (brick 5)
+    // ============================================================
+    // Created exactly once by the founding owner, in the same batch as
+    // their membership document (see the members create rules below).
+    // Immutable afterwards: no rename, no delete in this brick (ADR-012).
+    // Member counts are never stored — clients derive them from queries.
+    // ============================================================
+    match /groups/{groupId} {
+      // A signed-in member may read their group. The path variable is
+      // fully specified, so exists() is a single fixed-path check.
+      allow get: if signedIn() && isMember(groupId, request.auth.uid);
+
+      // No `list`: the app never queries the groups collection directly;
+      // membership documents are the index that leads to groups.
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'createdAt'])
+        && validGroupName(request.resource.data.name)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt is timestamp;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // Members (brick 5) — a document here IS the membership
+    // ============================================================
+    // Read rules are written as SEPARATE statements (never `a || b` in one
+    // condition) so a query only has to prove one branch:
+    //   branch 1: the caller's own memberships (query filters uid == me)
+    //   branch 2: members of a group the caller already belongs to
+    //             (query filters groupId — a single value or each value of
+    //             an `in` list, which Firestore evaluates separately — plus
+    //             a fixed-path exists() check on the caller's membership)
+    // ============================================================
+    match /members/{memberId} {
+      allow list: if signedIn() && resource.data.uid == request.auth.uid;
+      allow list: if signedIn() && isMember(resource.data.groupId, request.auth.uid);
+
+      allow get: if signedIn() && resource.data.uid == request.auth.uid;
+      allow get: if signedIn() && isMember(resource.data.groupId, request.auth.uid);
+
+      // Roles are written once and never changed; membership is only
+      // removed by leaving (delete), never edited.
+      allow update: if false;
+
+      // Leave: members may delete their own membership; the owner may not
+      // (no ownership transfer in this brick, so the group would orphan).
+      allow delete: if signedIn()
+        && request.auth.uid == resource.data.uid
+        && resource.data.role != 'OWNER';
+
+      // Creation happens in exactly two shapes, each as one atomic
+      // transaction/batch with its companion write:
+      //
+      //   Branch A — founding owner: this user is creating the group
+      //   document right now (getAfter proves the pending group exists and
+      //   names them owner), and this membership is an OWNER row with no
+      //   invitation code.
+      //
+      //   Branch B — invited member: a PENDING, unexpired invitation for
+      //   this exact group is being marked ACCEPTED by this same user in
+      //   the same request (getAfter), with this membership row created at
+      //   the same time. The invitation's own update rule requires the
+      //   mirror image (membership getAfter), so the pair is all-or-
+      //   nothing: a replayed code fails the PENDING check, and a partial
+      //   write fails the cross-document check on one side or the other.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'uid', 'role', 'displayName', 'joinedAt', 'joinedViaCode'])
+        && request.resource.data.uid == request.auth.uid
+        && (request.resource.data.role == 'OWNER' || request.resource.data.role == 'MEMBER')
+        && (request.resource.data.displayName == null || request.resource.data.displayName is string)
+        && request.resource.data.joinedAt is timestamp
+        && (request.resource.data.joinedViaCode == null || request.resource.data.joinedViaCode is string)
+        && (
+          // Branch A — founding owner, same batch as the group document.
+          (
+            request.resource.data.role == 'OWNER'
+            && request.resource.data.joinedViaCode == null
+            && !exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+            && existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+            && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerUid == request.auth.uid
+          )
+          ||
+          // Branch B — invited member, same batch as the invitation flip.
+          (
+            request.resource.data.role == 'MEMBER'
+            && request.resource.data.joinedViaCode is string
+            && exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+            && get(/databases/$(database)/documents/invitations/$(request.resource.data.joinedViaCode)).data.groupId == request.resource.data.groupId
+            && get(/databases/$(database)/documents/invitations/$(request.resource.data.joinedViaCode)).data.status == 'PENDING'
+            && request.time <= get(/databases/$(database)/documents/invitations/$(request.resource.data.joinedViaCode)).data.expiresAt
+            && getAfter(/databases/$(database)/documents/invitations/$(request.resource.data.joinedViaCode)).data.status == 'ACCEPTED'
+            && getAfter(/databases/$(database)/documents/invitations/$(request.resource.data.joinedViaCode)).data.redeemedBy == request.auth.uid
+          )
+        );
+    }
+
+    // ============================================================
+    // Invitations (brick 5) — the code is the document id, so knowing
+    // the code is the read credential (12 chars x 32-symbol alphabet)
+    // ============================================================
+    match /invitations/{code} {
+      // Anyone signed in who holds the code may read it (preview step).
+      // A nonexistent document is returned as "not found" because no
+      // condition touches resource.data here.
+      allow get: if signedIn();
+
+      // Listing is scoped to the owner's own group (query pins groupId).
+      allow list: if signedIn() && isOwner(resource.data.groupId, request.auth.uid);
+
+      // Only the group owner can mint codes, for a group that exists now,
+      // with the authoritative name snapshot and this caller as inviter.
+      // Expiry is owner-chosen but must move forward from creation.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'invitedByUid', 'invitedByName', 'status', 'createdAt', 'expiresAt', 'redeemedBy'])
+        && request.resource.data.groupId is string
+        && request.resource.data.groupName is string
+        && request.resource.data.invitedByUid == request.auth.uid
+        && (request.resource.data.invitedByName == null || request.resource.data.invitedByName is string)
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.redeemedBy == null
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.resource.data.createdAt
+        && isOwner(request.resource.data.groupId, request.auth.uid)
+        && request.resource.data.groupName == get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.name;
+
+      // Two separate update rules (OR across statements, not inside one):
+      //
+      // Redeem — the redeeming user flips PENDING -> ACCEPTED, and only
+      // together with their membership document (getAfter). Every other
+      // field is immutable, so the code cannot be re-pointed at another
+      // group or stretched past its deadline.
+      allow update: if signedIn()
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.groupName == resource.data.groupName
+        && request.resource.data.invitedByUid == resource.data.invitedByUid
+        && request.resource.data.invitedByName == resource.data.invitedByName
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && resource.data.status == 'PENDING'
+        && request.resource.data.status == 'ACCEPTED'
+        && request.time <= resource.data.expiresAt
+        && request.resource.data.redeemedBy == request.auth.uid
+        && getAfter(memberPath(request.resource.data.groupId, request.auth.uid)).data.uid == request.auth.uid
+        && getAfter(memberPath(request.resource.data.groupId, request.auth.uid)).data.groupId == request.resource.data.groupId;
+
+      // Revoke — the group owner cancels a still-pending code. Nothing
+      // else may change.
+      allow update: if signedIn()
+        && isOwner(resource.data.groupId, request.auth.uid)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.groupName == resource.data.groupName
+        && request.resource.data.invitedByUid == resource.data.invitedByUid
+        && request.resource.data.invitedByName == resource.data.invitedByName
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && resource.data.status == 'PENDING'
+        && request.resource.data.status == 'REVOKED'
+        && request.resource.data.redeemedBy == resource.data.redeemedBy;
+
+      // Codes are retired by status, never deleted (audit + replay denial).
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // Everything else — default deny
+    // ============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

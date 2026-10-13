@@ -1,6 +1,16 @@
 package com.riderapp.app.di
 
+import com.riderapp.app.core.common.AppClock
 import com.riderapp.app.core.logging.AppLogger
+import com.riderapp.app.feature.auth.domain.AuthRepository
+import com.riderapp.app.feature.auth.domain.AuthUseCases
+import com.riderapp.app.feature.auth.domain.ProfileUseCases
+import com.riderapp.app.feature.auth.domain.UserProfileRepository
+import com.riderapp.app.feature.auth.ui.AuthViewModel
+import com.riderapp.app.feature.groups.domain.GroupUseCases
+import com.riderapp.app.feature.groups.ui.CreateOrJoinViewModel
+import com.riderapp.app.feature.groups.ui.GroupDetailsViewModel
+import com.riderapp.app.feature.groups.ui.GroupsViewModel
 import com.riderapp.app.feature.location.LocationViewModel
 import com.riderapp.app.feature.map.MapViewModel
 import org.koin.core.context.startKoin
@@ -13,7 +23,7 @@ import org.koin.mp.KoinPlatformTools
 // Koin composition roots (D-017). Shared definitions live in commonMain;
 // each platform entry point calls one `initKoinX` function that assembles
 // `commonAppModule + locationViewModelModule + mapViewModelModule +
-// <platform module>`. Only one container may exist: startKoinIfAbsent guards
+// authModule + <platform module>`. Only one container may exist: startKoinIfAbsent guards
 // platforms whose entry point can run more than once (e.g. iOS
 // view-controller factory).
 
@@ -38,6 +48,37 @@ fun locationViewModelModule(): Module =
 fun mapViewModelModule(): Module =
     module {
         viewModelOf(::MapViewModel)
+    }
+
+/**
+ * Authentication feature bindings (brick 4). Domain contracts (AuthRepository,
+ * UserProfileRepository) are implemented in platform modules. Use cases and
+ * ViewModel live in commonMain.
+ */
+fun authModule(logger: AppLogger): Module =
+    module {
+        viewModelOf(::AuthViewModel)
+        // Use cases are stateless; provide as singletons.
+        // AuthUseCases has default validation use cases; only inject repositories + logger.
+        single<AuthUseCases> { AuthUseCases(get(), get(), logger = logger) }
+        single<ProfileUseCases> { ProfileUseCases(get(), logger) }
+    }
+
+/**
+ * Groups/membership/invitation feature bindings (brick 5). The
+ * GroupRepository/InvitationRepository contracts are implemented in platform
+ * modules (Firestore on Android, explicit unavailable elsewhere); use cases
+ * and ViewModels live in commonMain.
+ */
+fun groupsModule(logger: AppLogger): Module =
+    module {
+        viewModelOf(::GroupsViewModel)
+        viewModelOf(::CreateOrJoinViewModel)
+        viewModelOf(::GroupDetailsViewModel)
+        // Use cases are stateless; provide as singletons.
+        single<GroupUseCases> {
+            GroupUseCases(get(), get(), get(), get(), logger = logger)
+        }
     }
 
 /** Starts Koin exactly once per process; later calls are no-ops. */

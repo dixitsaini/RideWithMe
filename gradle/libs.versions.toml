@@ -17,11 +17,26 @@ playServicesLocation = "21.4.0"
 # the coroutines line CMP 1.12.1 / Koin 4.2.2 resolve; Gradle picks the highest
 # transitive core if the platform brings a newer one).
 kotlinx-coroutines = "1.10.2"
+# kotlinx-datetime for multiplatform Instant/Clock (brick 4).
+# Pinned to 0.6.1 because 0.7.1 has breaking API changes (Clock.System removed, Instant class structure changed).
+# Use strict version to prevent transitive upgrades.
+kotlinxDatetime = "0.6.1"
 # Google Maps Compose (Android only, brick 3): latest stable per Maven Central
 # (2026-10-08); built with Kotlin 2.4.20 against Compose BOM 2026.09.00 — matches
 # our Kotlin 2.4.21 / CMP 1.12.1 line. Pulls Maps SDK for Android + maps-utils
 # transitively (no separate play-services-maps pin needed).
 mapsCompose = "9.0.1"
+# Firebase BOM and libraries (Android only, brick 4): BOM 34.18.0 (2026-09-19)
+# aligns with AGP 9.4.1 / Kotlin 2.4.21 / Gradle 9.8.1 line.
+# Individual firebase-* library versions are intentionally NOT pinned here: the
+# BoM is the single source of truth (https://firebase.google.com/docs/android/setup).
+firebaseBom = "34.18.0"
+# Compose Material Icons (multiplatform) for commonMain UI.
+# Disabled for now — using text fallbacks instead to avoid dependency resolution issues.
+# materialIconsCore = "1.12.1"
+# materialIconsExtended = "1.12.1"
+# Google Services plugin for Firebase config (applied in androidApp only).
+googleServices = "4.5.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -40,7 +55,14 @@ koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
 koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
 maps-compose = { module = "com.google.maps.android:maps-compose", version.ref = "mapsCompose" }
+# Firebase (Android only, brick 4): no explicit versions — Firebase BOM 34.18.0
+# (applied as a platform dependency) is the single source of truth for versions.
+# Using main module artifacts (KTX removed in BoM v34.0.0).
+firebase-auth = { module = "com.google.firebase:firebase-auth" }
+firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
@@ -49,3 +71,4 @@ composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "compose-mu
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

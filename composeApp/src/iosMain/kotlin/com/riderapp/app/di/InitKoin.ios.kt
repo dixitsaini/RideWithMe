@@ -3,6 +3,14 @@ package com.riderapp.app.di
 import com.riderapp.app.core.common.AppClock
 import com.riderapp.app.core.logging.AppLogger
 import com.riderapp.app.core.logging.PrintAppLogger
+import com.riderapp.app.feature.auth.data.UnavailableAuthRepository
+import com.riderapp.app.feature.auth.data.UnavailableUserProfileRepository
+import com.riderapp.app.feature.auth.domain.AuthRepository
+import com.riderapp.app.feature.auth.domain.UserProfileRepository
+import com.riderapp.app.feature.groups.data.UnavailableGroupRepository
+import com.riderapp.app.feature.groups.data.UnavailableInvitationRepository
+import com.riderapp.app.feature.groups.domain.GroupRepository
+import com.riderapp.app.feature.groups.domain.InvitationRepository
 import com.riderapp.app.feature.location.LocationProvider
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.UnavailableLocationProvider
@@ -28,6 +36,9 @@ import platform.Foundation.timeIntervalSince1970
  * Brick 3 honesty: the native Google Maps iOS SDK bridge is NOT implemented
  * yet either (needs Xcode + SPM wiring; ADR-010 §5) — the map contract
  * resolves to [UnavailableMapPlatformSupport] with an explicit reason.
+ *
+ * Brick 4 honesty: Firebase Auth/Firestore iOS SDKs are NOT integrated yet.
+ * The auth/profile contracts resolve to unavailable implementations.
  */
 const val IOS_LOCATION_UNAVAILABLE_REASON =
     "Core Location integration is planned; see ADR-004 for the iOS implementation plan."
@@ -35,9 +46,28 @@ const val IOS_LOCATION_UNAVAILABLE_REASON =
 const val IOS_MAP_UNAVAILABLE_REASON =
     "Google Maps iOS SDK integration is pending an Xcode setup; see ADR-010."
 
+const val IOS_AUTH_UNAVAILABLE_REASON =
+    "Firebase Auth integration is pending an iOS setup; see ADR-XXX."
+
+const val IOS_PROFILE_UNAVAILABLE_REASON =
+    "Firestore profile integration is pending an iOS setup; see ADR-XXX."
+
+const val IOS_GROUPS_UNAVAILABLE_REASON =
+    "Groups require the Firebase iOS SDK; see ADR-012 for the iOS follow-up."
+
+const val IOS_INVITATIONS_UNAVAILABLE_REASON =
+    "Invitations require the Firebase iOS SDK; see ADR-012 for the iOS follow-up."
+
 fun initKoinIos(logger: AppLogger = PrintAppLogger()) {
     startKoinIfAbsent {
-        modules(commonAppModule(logger), locationViewModelModule(), mapViewModelModule(), iosPlatformModule())
+        modules(
+            commonAppModule(logger),
+            locationViewModelModule(),
+            mapViewModelModule(),
+            authModule(logger),
+            groupsModule(logger),
+            iosPlatformModule(),
+        )
     }
 }
 
@@ -47,4 +77,10 @@ internal fun iosPlatformModule(): Module =
         single<LocationProvider> { UnavailableLocationProvider(IOS_LOCATION_UNAVAILABLE_REASON) }
         single<SettingsOpener> { UnavailableSettingsOpener }
         single<MapPlatformSupport> { UnavailableMapPlatformSupport(IOS_MAP_UNAVAILABLE_REASON) }
+        // Auth unavailable (brick 4)
+        single<AuthRepository> { UnavailableAuthRepository(IOS_AUTH_UNAVAILABLE_REASON) }
+        single<UserProfileRepository> { UnavailableUserProfileRepository(IOS_PROFILE_UNAVAILABLE_REASON) }
+        // Groups unavailable (brick 5)
+        single<GroupRepository> { UnavailableGroupRepository(IOS_GROUPS_UNAVAILABLE_REASON) }
+        single<InvitationRepository> { UnavailableInvitationRepository(IOS_INVITATIONS_UNAVAILABLE_REASON) }
     }

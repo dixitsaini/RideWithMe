@@ -13,11 +13,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.savedstate.read
 import com.riderapp.app.core.designsystem.components.AppIcons
+import com.riderapp.app.feature.auth.ui.EmailVerificationScreen
+import com.riderapp.app.feature.auth.ui.RegisterScreen
+import com.riderapp.app.feature.auth.ui.ResetPasswordScreen
+import com.riderapp.app.feature.auth.ui.SignInScreen
+import com.riderapp.app.feature.groups.ui.CreateOrJoinGroupScreen
+import com.riderapp.app.feature.groups.ui.GroupDetailsScreen
+import com.riderapp.app.feature.groups.ui.GroupsScreen
 import com.riderapp.app.feature.home.HomeScreen
 import com.riderapp.app.feature.shell.ShellInfoScreen
 
@@ -46,6 +56,33 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
 
     fun navigateTo(route: String) {
         navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+
+    fun navigateToAndClear(route: String) {
+        navController.navigate(route) {
+            launchSingleTop = true
+            popUpTo(Destination.Home.route) { inclusive = true }
+        }
+    }
+
+    /**
+     * After sign-in/verification, return to the groups list when the journey
+     * started there (the groups screen is the sign-in entry point in this
+     * build); otherwise fall back to clearing to Home — the brick-4 contract.
+     */
+    fun returnAfterSignIn() {
+        if (navController.popBackStack(Destination.Groups.route, inclusive = false)) {
+            return
+        }
+        navigateToAndClear(Destination.Home.route)
+    }
+
+    /** Opens group detail with the list beneath it, dropping intermediate steps. */
+    fun navigateToGroup(groupId: String) {
+        navController.navigate(groupDetailsRoute(groupId)) {
+            popUpTo(Destination.Groups.route) { inclusive = false }
             launchSingleTop = true
         }
     }
@@ -100,11 +137,63 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
             composable(Destination.Home.route) {
                 HomeScreen(
                     onOpenShellInfo = { navigateTo(Destination.ShellInfo.route) },
+                    onOpenGroups = { navigateTo(Destination.Groups.route) },
                 )
             }
             composable(Destination.ShellInfo.route) {
                 ShellInfoScreen(
                     onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Destination.SignIn.route) {
+                SignInScreen(
+                    onNavigateToRegister = { navigateTo(Destination.Register.route) },
+                    onNavigateToResetPassword = { navigateTo(Destination.ResetPassword.route) },
+                    onSignedIn = { returnAfterSignIn() },
+                )
+            }
+            composable(Destination.Register.route) {
+                RegisterScreen(
+                    onNavigateToSignIn = { navigateTo(Destination.SignIn.route) },
+                    onSignedIn = { returnAfterSignIn() },
+                )
+            }
+            composable(Destination.ResetPassword.route) {
+                ResetPasswordScreen(
+                    onNavigateToSignIn = { navigateTo(Destination.SignIn.route) },
+                    onResetSent = { navigateTo(Destination.SignIn.route) },
+                )
+            }
+            composable(Destination.EmailVerification.route) {
+                EmailVerificationScreen(
+                    onVerified = { returnAfterSignIn() },
+                    onResendVerification = { /* handled by viewModel */ },
+                    onSignOut = { navigateToAndClear(Destination.SignIn.route) },
+                )
+            }
+            composable(Destination.Groups.route) {
+                GroupsScreen(
+                    onCreateOrJoin = { navigateTo(Destination.CreateOrJoinGroup.route) },
+                    onOpenGroup = { groupId -> navigateToGroup(groupId) },
+                    onSignIn = { navigateTo(Destination.SignIn.route) },
+                )
+            }
+            composable(Destination.CreateOrJoinGroup.route) {
+                CreateOrJoinGroupScreen(
+                    onJoined = { groupId -> navigateToGroup(groupId) },
+                    onCreated = { groupId -> navigateToGroup(groupId) },
+                )
+            }
+            composable(
+                route = Destination.GroupDetails.route,
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType }),
+            ) { entry ->
+                val groupId = entry.arguments?.read { getString("groupId") }.orEmpty()
+                GroupDetailsScreen(
+                    groupId = groupId,
+                    onLeft = {
+                        navController.popBackStack(Destination.Groups.route, inclusive = false)
+                    },
                 )
             }
         }

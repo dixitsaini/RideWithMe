@@ -1,9 +1,20 @@
 package com.riderapp.app.di
 
 import android.app.Application
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import com.riderapp.app.core.common.AppClock
 import com.riderapp.app.core.logging.AppLogger
 import com.riderapp.app.core.logging.PrintAppLogger
+import com.riderapp.app.feature.auth.data.FirebaseAuthRepository
+import com.riderapp.app.feature.auth.data.FirebaseUserProfileRepository
+import com.riderapp.app.feature.auth.domain.AuthRepository
+import com.riderapp.app.feature.auth.domain.UserProfileRepository
+import com.riderapp.app.feature.groups.data.FirebaseGroupRepository
+import com.riderapp.app.feature.groups.data.FirebaseInvitationRepository
+import com.riderapp.app.feature.groups.data.SecureRandomSource
+import com.riderapp.app.feature.groups.domain.GroupRepository
+import com.riderapp.app.feature.groups.domain.InvitationRepository
 import com.riderapp.app.feature.location.LocationProvider
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.platform.AndroidLocationProvider
@@ -25,7 +36,14 @@ fun initKoinAndroid(
     logger: AppLogger = PrintAppLogger(),
 ) {
     startKoinIfAbsent {
-        modules(commonAppModule(logger), locationViewModelModule(), mapViewModelModule(), androidPlatformModule(app))
+        modules(
+            commonAppModule(logger),
+            locationViewModelModule(),
+            mapViewModelModule(),
+            authModule(logger),
+            groupsModule(logger),
+            androidPlatformModule(app),
+        )
     }
 }
 
@@ -38,4 +56,12 @@ internal fun androidPlatformModule(app: Application): Module =
         single<LocationProvider> { AndroidLocationProvider(app, get()) }
         // Renderer availability + Maps API-key presence (D-020/D-021); value never exposed.
         single<MapPlatformSupport> { AndroidMapPlatformSupport(app) }
+        // Firebase Auth + Firestore (brick 4)
+        single<FirebaseAuth> { FirebaseAuth.getInstance() }
+        single<FirebaseFirestore> { FirebaseFirestore.getInstance() }
+        single<AuthRepository> { FirebaseAuthRepository(get(), get(), get(), get()) }
+        single<UserProfileRepository> { FirebaseUserProfileRepository(get(), get(), get()) }
+        // Groups + invitations (brick 5): real Firestore implementations.
+        single<GroupRepository> { FirebaseGroupRepository(get(), get(), get()) }
+        single<InvitationRepository> { FirebaseInvitationRepository(get(), get(), get(), SecureRandomSource()) }
     }

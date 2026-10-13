@@ -1,9 +1,9 @@
 # Project Status
 
-**Status:** Brick 3 (Map provider boundary + Google Maps integration) implemented — awaiting owner review  
+**Status:** Brick 5 (Groups & Membership Foundation) — build + all test suites verified; awaiting owner review  
 **Current phase:** P0 — Foundation  
-**Current brick:** Brick 3 — map provider boundary and Google Maps renderer (Android real map; iOS/desktop honest unavailable states)  
-**Last verified:** 2026-10-11 (Brick 3 session; verification evidence below)
+**Current brick:** Brick 5 — groups, memberships, single-use invitations, security rules (ADR-012)  
+**Last verified:** 2026-10-13 (Brick 5: ktlint, `:androidApp:assembleDebug`, Android host tests **213**, desktop tests **185**, iOS klib compile — all green; security-rules emulator run = documented gap, owner decision)
 
 ## Verified environment (Brick 1 session)
 - Repository: Git branch `new-changes`, clean tree at `25c3e14` (Brick 0) before Brick 1 edits
@@ -19,6 +19,7 @@
 - JetBrains navigation-compose 2.9.2, androidx activity-compose 1.13.0, ktlint (CLI/tool) 1.8.0
 - Brick 2 additions: **Koin 4.2.2** (koin-core / koin-compose / koin-compose-viewmodel — D-017), **play-services-location 21.4.0** (Android only — D-018), kotlinx-coroutines-test 1.10.2 (**commonTest only**, drives suspend state-machine tests)
 - Brick 3 additions: **maps-compose 9.0.1** (`com.google.maps.android:maps-compose`, androidMain only — D-020; transitively Maps SDK for Android + maps-utils, no separate `play-services-maps` pin)
+- Brick 4 additions (hardened): **Firebase BOM 34.18.0**, **firebase-auth**, **firebase-firestore** (main module artifacts, androidMain only — KTX removed in BoM v34.0.0), **kotlinx-datetime 0.6.1** (pinned via resolution strategy; 0.7.1+ breaks API), **google-services plugin 4.5.0** (conditional apply)
 
 ## Brick 1 — what it implements
 - **Complete semantic design system** (blueprint 01 §4, 07 §7.2):
@@ -114,6 +115,84 @@ Single PowerShell invocation, exit code **0**, `BUILD SUCCESSFUL`:
 - Test content: fakes only — no live GPS, no API key, no network. Covers coordinate validation + redaction, setup gating (no location touch on start), recenter success/stale-fallback/typed-failures/permission-education ordering, camera buffering until renderer-ready, gesture ownership, in-flight guard, DI bindings, provider-boundary mapping (Android host).
 - Not run: iOS compilation (no Xcode), device/emulator (real tiles, gestures, recenter unverified — owner steps below), CI (workflow not executed by the agent), Google Cloud/billing (owner's action).
 
+## Brick 4 — what it implements (ADR-011, log D-022/D-023/D-024, hardened 2026-10-12, Android verification 2026-10-13)
+- **Firebase Authentication (Email/Password) + Firestore User Profiles**: `firebase-auth` + `firebase-firestore` (main module artifacts) via BOM 34.18.0 in androidMain only. Domain contracts (`AuthRepository`, `UserProfileRepository`) in commonMain with platform implementations.
+- **Domain models**: `User` (uid, email, displayName, emailVerified, timestamps), `AuthState` (SignedOut/Restoring/SignedIn/Loading/Error), `AuthError` (sealed Exception hierarchy with user-safe messages), `UserProfile` (uid, displayName, createdAt/updatedAt).
+- **Authentication use cases**: `AuthUseCases` (register, signIn, signOut, sendPasswordResetEmail, sendEmailVerification, reloadCurrentUser, updateDisplayName) + `ProfileUseCases` (observe/create/get/update profile) with input validation (email regex, password ≥6 chars, displayName 1-50 chars).
+- **AuthViewModel**: StateFlow-based UI state (`authState`, `formError`, `isLoading`, `loadingMessage`) with suspend action methods; prevents duplicate submissions; maps `AuthError`/`AppError` to user-safe messages.
+- **Authentication screens (expect/actual)**: `SignInScreen`, `RegisterScreen`, `ResetPasswordScreen`, `EmailVerificationScreen` with Material3 UI, inline validation, loading states, error handling, Material Design icons via text fallbacks (no icon dependency).
+- **Navigation integration**: Destinations `SignIn`, `Register`, `ResetPassword`, `EmailVerification` added to `Destinations.kt`; `RiderAppNavHost` routes auth screens with `popUpTo(Home)` on successful sign-in/register to clear back stack.
+- **Koin DI bindings**: `authModule(logger)` provides `AuthUseCases`, `ProfileUseCases`, `AuthViewModel`; android platform module binds `FirebaseAuthRepository`, `FirebaseUserProfileRepository`; desktop/ios bind honest unavailable implementations.
+- **Firebase configuration strategy**: `google-services.json` (Android, git-ignored) + `GoogleService-Info.plist` (iOS, git-ignored) with tracked example templates; build succeeds without config showing honest unavailable state; google-services plugin applied conditionally only when `google-services.json` exists.
+- **Firestore security rules**: Default deny; user profiles allow create/read/update own document only with field validation; delete denied; all other paths denied.
+- **Platform honesty**: Android = full Firebase implementation; Desktop/iOS = honest unavailable state with placeholder UI explaining Firebase not available on this platform.
+- **Dependencies (hardened)**: Firebase BOM 34.18.0 applied as a `platform(...)` dependency — **firebase-auth**/**firebase-firestore** carry **no explicit versions** (BoM resolves 24.2.0 / 26.6.0; main module artifacts only, androidMain only — KTX removed in BoM v34.0.0), **kotlinx-datetime 0.6.1** (pinned via resolution strategy; 0.7.1+ breaks API), **google-services plugin 4.5.0** (conditional apply, plugin now on the root build classpath).
+
+## Verification evidence (Brick 4 hardened, 2026-10-12, same machine/JDK 17)
+- `.\gradlew :composeApp:compileKotlinDesktop` → exit **0**, `BUILD SUCCESSFUL`; desktop compilation succeeds with honest unavailable auth implementations.
+- `.\gradlew :composeApp:desktopTest` → exit **0**, `BUILD SUCCESSFUL`; **132/132 tests pass** (1 pre-existing email validation test fixed; email regex now requires dot in domain).
+- `.\gradlew :composeApp:ktlintCheck` → exit **0**; all source sets pass ktlint formatting (after auto-format).
+- `.\gradlew :composeApp:compileKotlinDesktop :composeApp:desktopTest :composeApp:ktlintCheck` → exit **0**; full verification suite passes.
+- **Dependency hardening verified**: Firebase BoM 34.18.0, firebase-auth/firestore main modules, kotlinx-datetime pinned to 0.6.1 via resolution strategy, google-services plugin 4.5.0 conditional apply.
+- Not run: Android host tests (no Android SDK on this machine), iOS compilation (no Xcode), device/emulator.
+
+## Android Verification (2026-10-13, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1, CMP 1.12.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK4.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` → `androidApp-debug.apk` (20,780,920 bytes) |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **143 tests, 0 failures** (19 classes) |
+| Desktop compile + tests | `./gradlew :composeApp:compileKotlinDesktop :composeApp:desktopTest` | ✅ **132 tests, 0 failures** (18 classes) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Formatting | `./gradlew ktlintCheck` | ✅ all source sets (ktlint 1.8.0, `ktlint_official`) |
+
+### Proven root cause (previous "Compose Multiplatform API conflict" report was wrong)
+The failure was a **source-level defect**: the auth screens passed a named argument `isEnabled` to `androidx.compose.material3.OutlinedTextField` (7 call sites across `SignInScreen`/`RegisterScreen`/`ResetPasswordScreen`). The parameter is `enabled`. Overload resolution failed with `NONE_APPLICABLE`, and Kotlin printed the `TextFieldValue` candidate as collateral — which was misread as an API mismatch.
+
+Dependency evidence: `org.jetbrains.compose.material3:material3-android:1.12.0-alpha03` ships an **empty** `classes.jar` (24 bytes, metadata only) and delegates entirely to `androidx.compose.material3:material3:1.5.0-alpha22`, whose `OutlinedTextFieldKt` exposes `String`, `TextFieldValue` **and** `TextFieldState` overloads — all with `enabled`. No duplicate classes, no version conflict, no shadowing, no toolchain change needed.
+
+### Fix applied
+- `isEnabled` → `enabled` (7 call sites); removed a duplicate `isPasswordVisible` declaration in `SignInScreen.android.kt`.
+- **Restored functionality** that had been stripped while chasing the misdiagnosis: `PasswordVisualTransformation()` masking, the password visibility toggle (48dp `IconButton` with `contentDescription`, text-fallback glyph per brick 4's no-icon-dependency convention), `KeyboardOptions`/`KeyboardActions` with `FocusRequester` field progression and IME submission guarded by `canSubmit`, `Modifier.size(20.dp)` in-button progress indicator.
+- Moved `UnavailableAuthRepository`/`UnavailableUserProfileRepository` from duplicated `desktopMain`+`iosMain` files into `commonMain` (matches the existing `UnavailableLocationProvider`/`UnavailableMapPlatformSupport` pattern) so `commonTest` compiles on every target — this was a second, independent failure that only appeared once Android host tests could run.
+- Fixed `AuthScreens.ios.kt`: illegal default arguments on `actual` functions, missing `fillMaxWidth` import.
+- Firebase BoM applied as `platform(...)`; explicit `firebase-auth`/`firebase-firestore` versions removed (BoM 34.18.0 manages 24.2.0 / 26.6.0 — the old 23.1.0 / 25.1.0 pins were stale). Unused `androidx-compose-*` catalog entries from the earlier workaround removed.
+- Google-services plugin alias added to the root build classpath so Scenario B's conditional `apply` can resolve (it previously would have failed on first use).
+
+### Scenarios
+- **Scenario A (no Firebase config)**: ✅ build succeeds without `google-services.json`; honest unavailable state; no fabricated credentials.
+- **Scenario B (valid Firebase config)**: ⚠️ compile path verified only; needs an owner-provided `google-services.json` for `com.riderapp.dev`. Not runtime-verified.
+- **Live Firebase Auth/Firestore**: ❌ not tested (requires Scenario B + device/emulator).
+- **Firestore security rules**: ✅ present in `firestore.rules`, not deployed.
+
+## Brick 5 — what it implements (ADR-012, log D-031…D-037)
+- **Domain (commonMain):** `feature/groups/domain` — models + `GroupError.toUserMessage()`, `GroupRepository`/`InvitationRepository` contracts, pure `GroupPolicy` (invite/leave/redemption decisions), `InvitationCodes` (normalize / derive / generate with injected randomness), `GroupUseCases` (9 operations: signed-in gate → policy pre-check → repository → privacy-safe logging; **codes are never logged**).
+- **Schema + rules:** `groups` (immutable), `members` (write-once; existence == membership; owner delete denied), `invitations` (code = document ID, `PENDING/ACCEPTED/REVOKED` persisted, `EXPIRED` derived, 7-day TTL). `firestore.rules` keeps default-deny + Brick 4's `users` block untouched; member-create has branch A (founding owner) and branch B (invited member, coupled to the invitation flip via `get()`/`getAfter()` for single-use redemption). **Rules are written and statically budget-checked (≤10/20 access calls) but not executed** — emulator gap, D-035 / VERIFICATION §4.
+- **Android data layer:** explicit map encoding (`GroupFirestoreMaps` — primitives + `Timestamp` only, no POJO/reflection), `FirebaseGroupRepository` (one-batch create, membership queries, counts derived — never stored), `FirebaseInvitationRepository` (redeem/revoke transactions with pre-check outside the tx), `SecureRandomSource`.
+- **Shared UI:** `GroupsScreen`, `CreateOrJoinGroupScreen`, `GroupDetailsScreen` + `GroupsViewModel`/`CreateOrJoinViewModel`/`GroupDetailsViewModel` — shared commonMain (deliberate deviation from brick 4's expect/actual, D-034); the platform gap renders as `GroupError.PlatformUnavailable(reason)`; sign-in from a group screen returns to its origin; Home gains a Groups button.
+- **Navigation/DI:** routes `groups`, `create-or-join-group`, `group-details/{groupId}`; one `groupsModule(logger)` added to all three existing Koin containers; desktop/iOS bind honest `Unavailable*` repositories with per-platform reason constants. **No new dependencies.**
+- **Tests:** +53 shared (`GroupModelsTest` 17, `GroupUseCasesTest` 24, `InvitationCodesTest` 9, `AppModulesTest` +1, `DestinationsTest` +2), +17 Android host (`GroupFirestoreMapsTest` incl. D-015 privacy regression).
+
+## Verification evidence (Brick 5, 2026-10-13, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK5.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` (13 files reformatted, then suite re-run green) |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **213 tests, 0 failures** (23 classes; brick 4 baseline 143 → +70) |
+| Desktop compile + tests | `./gradlew :composeApp:desktopTest` | ✅ **185 tests, 0 failures** (21 classes; brick 4 baseline 132 → +53) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `firebase-tools` + `@firebase/rules-unit-testing` | ⚠️ **Not run** — owner decision 2026-10-13 "Skip — document the gap"; exact commands + 11-case matrix in `docs/VERIFICATION_RESULTS_BRICK5.md` §4 |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+
+Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for Android host tests (D-036) — Firestore's `FirebaseFirestoreException$Code` static-init calls `android.util.SparseArray.get`, which the JVM android.jar stub otherwise rejects.
+
 ## Reused from Brick 0/1 (unchanged behavior)
 - `App.kt` root + `LocalAppLogger`; `Main.kt`/`MainViewController` entry points; `MainActivity` (edge-to-edge, now in `:androidApp`)
 - Navigation structure (`Destination`, NavHost wiring, testTag hooks), Home + ShellInfo flows, `AppError`, `AppLogger`/`LogSanitizer`; iOS framework wiring in `iosApp` (unchanged task/paths)
@@ -140,6 +219,29 @@ Single PowerShell invocation, exit code **0**, `BUILD SUCCESSFUL`:
 - [ ] Location flow accepted on a physical device (owner step; see manual steps below)
 - [ ] Map accepted on a physical device (owner step; see Brick 3 manual steps below)
 - [ ] Google Maps API key configured by the owner (see `secrets.properties.example` + ADR-010 §4)
+- [x] Brick 4: Firebase dependency config (BoM 34.18.0 as platform dependency; no explicit library versions)
+- [x] Brick 4: Auth domain contracts, use cases, ViewModel, navigation
+- [x] Brick 4: Desktop compilation, tests (132 pass), ktlint
+- [x] Brick 4: FirebaseAuthRepository compilation fixes, ktlint compliance
+- [x] Brick 4: Android debug build (`:androidApp:assembleDebug` → `androidApp-debug.apk`)
+- [x] Brick 4: Android KMP compilation (`:composeApp:compileAndroidMain`)
+- [x] Brick 4: Android host tests (143 pass)
+- [x] Brick 4: iOS klib compilation (`compileKotlinIosArm64` + `compileKotlinIosSimulatorArm64`)
+- [ ] Brick 4: iOS app link/run (no Xcode — CommandLineTools only)
+- [ ] Brick 4: Scenario B runtime verification (owner must supply `google-services.json`)
+- [ ] Brick 4: Live Firebase Auth/Firestore integration test
+- [ ] iOS build (no Xcode on any agent machine so far)
+- [ ] Location flow accepted on a physical device (owner step; see manual steps below)
+- [ ] Map accepted on a physical device (owner step; see Brick 3 manual steps below)
+- [ ] Google Maps API key configured by the owner (see `secrets.properties.example` + ADR-010 §4)
+- [x] Brick 5: group/membership/invitation domain, policy, use cases, ViewModels, shared screens, navigation, DI
+- [x] Brick 5: Android Firestore repositories (batch/transaction), explicit map encoding, SecureRandom code minting
+- [x] Brick 5: security rules for groups/members/invitations written (default-deny preserved; Brick 4 rules untouched)
+- [x] Brick 5: tests — 185 desktop / 213 Android host, 0 failures; ktlint green; iOS klib compiles; D-015 privacy audit
+- [ ] Brick 5: security-rules emulator matrix — **documented gap** (owner declined `firebase-tools` install; commands in VERIFICATION_RESULTS_BRICK5 §4)
+- [ ] Brick 5: Scenario B live create/join/leave (needs owner `google-services.json`)
+- [ ] Brick 5: device acceptance (manual steps below)
+- [ ] Brick 5: iOS runtime (no Xcode)
 
 ## In progress
 - None (stopped at brick boundary per workflow)
@@ -149,8 +251,11 @@ Single PowerShell invocation, exit code **0**, `BUILD SUCCESSFUL`:
 - **Q-002 → partially resolved (brick 3):** Google Maps selected as the initial provider per the owner's Brick 3 prompt (ADR-010, D-020/D-021). **Still owner/open:** iOS renderer integration (Xcode + SPM wiring + device verification, Q-004 blocker), and configuring the actual Maps API key + key restrictions + billing (`secrets.properties`, ADR-010 §4).
 - **D-009 → Q-006:** ~~AGP 9 compatibility flags~~ **Resolved 2026-10-11** — module migration executed per ADR-009/log D-016; `android.builtInKotlin=false` and `android.newDsl=false` removed from `gradle.properties`. No AGP 10 deadline pressure remains.
 - **Q-007 (owner, new):** background location execution policy (background permission vs foreground service, sampling, buffering) — deliberately deferred at brick 2; investigation in ADR-004 §6. Required before any background recording work (brick 5/7).
+- ~~**Brick 4 Android build blocker**~~ **Resolved 2026-10-13** — it was a wrong named argument (`isEnabled` instead of `enabled`) in the Android auth screens, not a Compose Multiplatform/AndroidX API conflict. Android build, Android host tests (143), desktop tests (132), iOS klib compile and ktlint all pass. Evidence: `docs/VERIFICATION_RESULTS_BRICK4.md`.
+- **Brick 4 remaining limitations:** Scenario B (real `google-services.json`) and live Firebase are unverified pending an owner-supplied config; iOS cannot be linked/run without Xcode; `ResetPasswordScreen.onResetSent` is never invoked (pre-existing — no "reset sent" confirmation state exists yet).
+- **Brick 5 remaining limitations:** `firestore.rules` groups block reviewed but **never executed** (single-use redemption is *designed to guarantee, unverified* — owner chose to document the gap on 2026-10-13; commands + 11-case matrix in `docs/VERIFICATION_RESULTS_BRICK5.md` §4); live create/join blocked on `google-services.json`; iOS/desktop run honest `PlatformUnavailable` (iOS link still Xcode-blocked); deliberate scope cuts — owner cannot leave own group, no rename/dissolve, open-code invites only, no invitation cleanup.
 - **JDK note:** D-009 pins JDK 21 (CI uses 21); this session verified with JDK 17 (JVM target is 17). Both are expected to work; CI remains the JDK 21 gate.
-- **Xcode:** iOS never compiled on any machine; needs a Mac with full Xcode (deployment target 15.0).
+- **Xcode:** iOS **klib compilation now verified** (2026-10-13, `compileKotlinIosArm64` + `compileKotlinIosSimulatorArm64`), but the iOS app cannot be linked or run — this machine has Apple CommandLineTools only, no Xcode (deployment target 15.0).
 - **Gradle on new machines:** if the wrapper distribution is not cached and the network is slow, increase the wrapper `networkTimeout` or pre-seed `~/.gradle/wrapper/dists` (documented in the Brick 1 report).
 - Audit existing backend/Firebase auth, rules, and schema before integration work (unchanged).
 - The React Native reference app is **not present in this folder**; no RN files were modified.
@@ -178,6 +283,11 @@ Single PowerShell invocation, exit code **0**, `BUILD SUCCESSFUL`:
 - **Brick 3:** dark map style follows `isSystemInDarkTheme()` (the app theme follows the system; there is no in-app theme toggle yet). A future in-app toggle must read the same shared `mapStyleFor` mapping — do not duplicate the rule per screen.
 - **Brick 3:** the location card on Home and the map recenter are separate ViewModels over the same provider — after granting permission from the map-side recenter, the location card may need one extra tap to re-evaluate (accepted; documented in ADR-010 §7 context; merging the flows is a later UX decision).
 - **Brick 3:** marker positions are applied per composition (`rememberMarkerState` keyed by id) — marker *upserts* (moving an existing marker's position without recreation) will need explicit state handling when real marker data arrives.
+
+- **Brick 5:** the rules coupling that makes redemption single-use (invitation `ACCEPTED` ⇔ member created) has **never been executed** — no emulator run exists; it is reasoned about statically (§4 of the brick-5 report lists the exact matrix to run).
+- **Brick 5:** offline Firestore writes may keep the create/join spinner up until the write acks (honest, no local-ack illusion); a double-tapped "Show invite code" can mint two simultaneously valid codes (both work until expiry — accepted); `members.displayName` is a join-time snapshot that can go stale.
+- **Brick 5:** no cleanup of expired/accepted invitation documents; no per-user invites; no group rename/dissolve/ownership transfer — all deliberate scope cuts recorded in ADR-012.
+- **Brick 5:** `GroupError.PlatformUnavailable.reason` strings are compile-time constants per composition root (desktop/iOS) — changing the wording needs a rebuild, not a config change.
 
 ## Manual device acceptance steps (Brick 1; post-ADR-009 task names)
 1. Install: `./gradlew :androidApp:installDebug` (JDK 17+, Android SDK present) or install `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
@@ -221,5 +331,19 @@ Single PowerShell invocation, exit code **0**, `BUILD SUCCESSFUL`:
 33. **Privacy/logcat:** `adb logcat -d | Select-String "riderapp|System.out"` → **no coordinates, no API key values, no `MAPS_API_KEY`** in any line; the SDK may log its own lines (including an invalid-key warning if misconfigured) — the app itself must print nothing sensitive. Home open + About + Back must never start tracking, a fix, or ride/navigation state.
 34. **Unavailable platforms:** desktop `./gradlew :composeApp:run` → explicit "Map isn't available in this build" notice (no fake map, no recenter control in the renderer area). iOS: **not testable until a Mac with Xcode** — expected to show the same honest unavailable state (ADR-010 §5), unvalidated.
 
+## Manual device acceptance steps (Brick 5 — groups; owner to run, needs Scenario B config)
+35. **Prerequisite:** place `google-services.json` (owner) and reinstall (`./gradlew :androidApp:installDebug`). Without it, verify the honest fallback first: group screens show the sign-in/unavailable states — **never fabricated groups**.
+36. Sign in → Home → **Groups** → empty state ("no groups yet") with create/join actions; loading/error/offline states behave (error has Retry).
+37. Create a group: name validation is 1–50 chars — try empty and 51 chars (blocked inline, no write), then a valid name → details screen opens.
+38. Group details as owner: your role reads **Owner**, member count **1**, member list shows you; **no Leave button** (owner copy explains why); **Show invite code** is present.
+39. Show invite code → a 12-character code appears (and a Revoke action). Privacy check: `adb logcat -d | grep -i riderapp` must show **no code anywhere in app logs** (the code on screen is by design; in logs it never is).
+40. On a second account/device: sign in → Groups → **Join with code** → paste/enter the code → preview shows the **group name** → join → details with 2 members; first account's list refresh shows count **2**.
+41. Redeem the **same code again** (second account, already joined): expect the honest "already used / you're already in this group" message — single-use must hold.
+42. As the member: **Leave** appears with a confirm dialog → leave → back to the list with count 1; the owner's list also shows 1 after refresh. Rejoining with the still-active code works.
+43. As the owner: Leave is absent/guarded (ownership-transfer copy shown, no dead-end crash).
+44. Revoke the invite → the code reads as cancelled; redeeming the old code on the other account → "invitation was cancelled" message.
+45. Standard checks on all three group screens: system Back + in-content Back, rotation, TalkBack focus/labels, dark mode, large font — nothing clipped.
+46. **Desktop:** `./gradlew :composeApp:run` → Groups shows the honest desktop-unavailable reason (shared UI, no fake data). **iOS** (when Xcode exists): expected to show the same pattern — unvalidated.
+
 ## Next proposed brick
-Brick 4 — Group and ride lifecycle (blueprint 04): groups/members/invitations, active ride authority, start-once, continue-existing-ride; tests for all transitions, duplicate requests, back/cancel, membership changes; UI reflects authoritative state. Prerequisites for review: owner approval of bricks 1–3 + device acceptance of the location flow and the Brick 3 map steps + a configured Maps API key (Q-002's remaining iOS item can proceed in parallel on a Mac). **Awaiting owner approval.**
+Brick 6 — active ride lifecycle (remainder of blueprint 04 "Brick 4"): active ride authority, start-once, continue-existing-ride, membership-aware ride authorization; tests for all transitions, duplicate requests, back/cancel, membership changes; UI reflects authoritative state. Prerequisites for review: owner approval of Brick 5; strongly recommended first — execute the security-rules matrix (`docs/VERIFICATION_RESULTS_BRICK5.md` §4) and supply Scenario B config so ride rules can be validated live rather than only statically. **Awaiting owner approval.**

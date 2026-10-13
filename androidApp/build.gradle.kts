@@ -4,10 +4,20 @@ import java.util.Properties
 // Android application entry point (ADR-009). Shared code lives in :composeApp.
 // Kotlin compilation uses AGP 9 built-in Kotlin — do NOT apply
 // org.jetbrains.kotlin.android here (it is incompatible with the AGP 9 new DSL).
+// The google-services plugin is applied conditionally: only when google-services.json
+// exists (i.e., when a real Firebase configuration is provided). This allows the
+// project to build and test without Firebase credentials.
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+}
+
+// Apply google-services plugin conditionally when google-services.json exists.
+// This allows the project to build and test without Firebase credentials.
+val googleServicesFile = project.rootProject.file("androidApp/google-services.json")
+if (googleServicesFile.exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 kotlin {
