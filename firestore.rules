@@ -13,18 +13,24 @@ service cloud.firestore {
     }
 
     // Membership document id mirrors the app's memberDocId(): groupId + '_' + uid.
-    function memberPath(groupId, uid) {
-      return /databases/$(database)/documents/members/$(groupId)_$(uid);
+    // A rules path segment allows only ONE $(...) interpolation, so the two
+    // identifiers are joined in a string first and interpolated as one value.
+    function memberDocId(groupId, uid) {
+      return groupId + '_' + uid;
+    }
+
+    function memberPath(memberId) {
+      return /databases/$(database)/documents/members/$(memberId);
     }
 
     function isMember(groupId, uid) {
-      return exists(memberPath(groupId, uid));
+      return exists(memberPath(memberDocId(groupId, uid)));
     }
 
     // exists() first so a non-member costs one call and reads as false
     // instead of faulting on a null get().
     function isOwner(groupId, uid) {
-      return isMember(groupId, uid) && get(memberPath(groupId, uid)).data.role == 'OWNER';
+      return isMember(groupId, uid) && get(memberPath(memberDocId(groupId, uid))).data.role == 'OWNER';
     }
 
     function validGroupName(name) {
@@ -203,8 +209,13 @@ service cloud.firestore {
         && request.resource.data.status == 'ACCEPTED'
         && request.time <= resource.data.expiresAt
         && request.resource.data.redeemedBy == request.auth.uid
-        && getAfter(memberPath(request.resource.data.groupId, request.auth.uid)).data.uid == request.auth.uid
-        && getAfter(memberPath(request.resource.data.groupId, request.auth.uid)).data.groupId == request.resource.data.groupId;
+        && getAfter(memberPath(memberDocId(request.resource.data.groupId, request.auth.uid))).data.uid == request.auth.uid
+        && getAfter(memberPath(memberDocId(request.resource.data.groupId, request.auth.uid))).data.groupId == request.resource.data.groupId
+        // The membership created in this same request must name THIS code:
+        // otherwise one accepted membership could be paired with flips of
+        // several unrelated pending codes, burning them without a join
+        // (ADR-012: "member's getAfter() exists with the same joinedViaCode").
+        && getAfter(memberPath(memberDocId(request.resource.data.groupId, request.auth.uid))).data.joinedViaCode == code;
 
       // Revoke — the group owner cancels a still-pending code. Nothing
       // else may change.

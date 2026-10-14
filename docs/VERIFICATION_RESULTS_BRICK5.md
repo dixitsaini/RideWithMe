@@ -1,30 +1,24 @@
 # Brick 5 Verification Results — Groups & Membership Foundation
 
-**Date:** 2026-10-13
-**Machine:** macOS, Gradle 9.8.1, launcher JVM 26.0.1, Android SDK 37, AGP 9.4.1, Kotlin 2.4.21, CMP 1.12.1, Firebase BoM 34.18.0
+**Date:** 2026-10-13 (build/test); **2026-10-14 — Firestore Security Rules emulator matrix executed (this update)**
+**Machine:** macOS, Gradle 9.8.1, launcher JVM 26.0.1, Android SDK 37, AGP 9.4.1, Kotlin 2.4.21, CMP 1.12.1, Firebase BoM 34.18.0; Node 26.5.0, npm 11.17.0, firebase-tools 15.33.0, @firebase/rules-unit-testing 5.0.2, firebase 12.19.0, Firestore emulator (standard edition, downloaded on first run)
 **Scope:** groups/members/invitations (domain, ViewModels, shared screens, navigation, Android Firestore layer, platform DI, security rules, tests) — see `docs/adr/ADR-012_GROUPS_AND_MEMBERSHIP.md`.
 
 ## Summary
 
 | Check | Command | Result |
 |-------|---------|--------|
-| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` (ktlint 1.8.0, `ktlint_official`; format pass rewrote 13 brick-5 files, then the full suite was re-run green) |
-| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` → `androidApp-debug.apk` |
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` (ktlint 1.8.0, `ktlint_official`; format pass rewrote 13 brick-5 files, then the full suite was re-run green; re-verified 2026-10-14) |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` → `androidApp-debug.apk` (re-run with `--rerun-tasks` 2026-10-14) |
 | Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
-| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ `BUILD SUCCESSFUL` — **213 tests, 0 failures, 0 errors** (23 classes; was 143 at brick 4 → **+70**) |
-| Desktop compile + tests | `./gradlew :composeApp:desktopTest` | ✅ `BUILD SUCCESSFUL` — **185 tests, 0 failures, 0 errors** (21 classes; was 132 at brick 4 → **+53**) |
-| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
-| Firestore security rules (emulator) | see §4 | ⚠️ **Not executed** — `firebase` CLI not installed; owner decision 2026-10-13: *document the gap with exact commands instead of installing the Node toolchain* |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ `BUILD SUCCESSFUL` — **213 tests, 0 failures, 0 errors** (re-run with `--rerun-tasks` 2026-10-14) |
+| Desktop compile + tests | `./gradlew :composeApp:desktopTest` | ✅ `BUILD SUCCESSFUL` — **185 tests, 0 failures, 0 errors** (re-run with `--rerun-tasks` 2026-10-14) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` (2026-10-13; not re-run on 2026-10-14 — no Kotlin sources changed) |
+| Firestore security rules (emulator) | `npm test` → `firebase emulators:exec --only firestore --project demo-rider-rules-test "node --test firestore-rules-tests/rules.test.js"` | ✅ **11/11 cases PASS, exit code 0** (2026-10-14) — **two defects found and fixed first, see §4** |
 | iOS app link/run | — | ⚠️ Blocked: no Xcode (CommandLineTools only) |
 | Live Firebase (Scenario B) | — | ⚠️ Not run: no `google-services.json` (correctly absent; tracked example only) |
 
-All eight runnable checks were executed in this order against the final formatted sources: `ktlintFormat` → `ktlintCheck` → the six-command suite below as a single invocation (`BUILD SUCCESSFUL in 15s`), with test result XMLs timestamped **after** the format pass.
-
-```
-./gradlew :androidApp:assembleDebug :composeApp:compileAndroidMain \
-  :composeApp:desktopTest :composeApp:testAndroidHostTest \
-  :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64
-```
+The eight-command Gradle suite and the rules matrix are separate verifications: the emulator run exercises the **actual `firestore.rules` file against the Firestore emulator**; it is not a live-Firebase integration test and not a device test.
 
 ## 1. New test inventory
 
@@ -44,6 +38,8 @@ All eight runnable checks were executed in this order against the final formatte
 |---|---|---|
 | `GroupFirestoreMapsTest` | 17 | Round-trip encoding of all three schemas (incl. nanosecond timestamp precision); document-id-as-authoritative-id; **strict decoding** — missing/wrong-typed/invalid-enum fields throw instead of defaulting; `mapFirestoreException` code→error matrix (PERMISSION_DENIED→`NotAuthorized`, UNAUTHENTICATED→`NotAuthenticated`, UNAVAILABLE/DEADLINE_EXCEEDED/ABORTED/RESOURCE_EXHAUSTED→`NetworkError`, else `Unknown`, `IOException`→`NetworkError`); **`CancellationException` rethrown**; **D-015 privacy: a Firestore message embedding `invitations/<secret-code>` never reaches `debugDetails`, `message`, or `toString()`** |
 
+**firestore-rules-tests (new 2026-10-14, `node --test`, 11 top-level cases ≈ 70 assertions):** the §4 matrix below, against the live emulator and the repository's real `firestore.rules`.
+
 ## 2. Privacy audit (D-015) — evidence
 
 `grep -rn 'logger\.' composeApp/src/*Main/kotlin/com/riderapp/app/feature/groups/` shows every structured param: `uid`, `groupId`, `operation`, `error` (class name / `toUserMessage()` only), `nameLength`, `codeLength`, `reason` (policy `toString()`). No call site passes an invitation code, a `Throwable.message`, or any raw payload; a targeted grep for code/message params in group log calls returns **no matches**. `GroupUseCases` comments the invariant at each mint/redemption site ("The code itself is a credential and is never logged"), and `GroupFirestoreMaps.mapFirestoreException` copies only `code.name` — never the exception message, because a `NOT_FOUND` message for an invitation **is** its secret path. Regression-tested in `GroupFirestoreMapsTest.invitationCodesInMessagesNeverReachDebugDetails`.
@@ -57,49 +53,64 @@ All eight runnable checks were executed in this order against the final formatte
 | Firestore map encoding/decoding + error mapping | ✅ Proven (17 host tests) | `GroupFirestoreMapsTest`, incl. privacy regression |
 | DI wiring on all three composition roots | ✅ Proven | `AppModulesTest` (shared) — desktop/iOS/Android roots call the same `groupsModule(logger)` |
 | Formatting / assembly / iOS klib compile | ✅ Proven | suite above |
-| **Single-use redemption coupling** (invitation `ACCEPTED` ⇔ member created in one request) | ⚠️ **Designed, not executed** | Symmetric `get()`/`getAfter()` rules + transaction; code compiles and the call budget was statically checked, but no emulator run exists (§4) |
-| **Security rules behavior overall** (allow/deny matrix, budgets ≤10/20 access calls) | ⚠️ **Written + statically reviewed, not executed** | `firestore.rules` rewritten with default-deny preserved and Brick 4 users block untouched; unverified (§4) |
+| **Single-use redemption coupling** (invitation `ACCEPTED` ⇔ member created in one request; replay denied) | ✅ **Proven on the emulator (2026-10-14)** | Cases 4 + 5: app-shaped transaction allowed; partial writes, pre-state `ACCEPTED`/`REVOKED`/expired, unknown code, cross-code burn, and raw replay batches all denied |
+| **Security rules behavior overall** (allow/deny matrix, default-deny, Brick 4 `users` block, budgets) | ✅ **Proven on the emulator (2026-10-14)** | §4: 11/11 PASS; two real defects found and fixed first |
 | Live end-to-end create/join/leave/revoke on a real project | ⚠️ Not run | Needs `google-services.json` (owner) |
 | iOS/desktop behavior at runtime | ⚠️ Honest `PlatformUnavailable` by construction | klib compiles; no simulator/Xcode |
 
-## 4. The rules-test gap (owner decision 2026-10-13: "Skip — document the gap")
+## 4. Firestore Security Rules — executed emulator matrix (2026-10-14)
 
-**Why:** the Firestore emulator and `@firebase/rules-unit-testing` need `firebase-tools` (npm). The owner chose not to install it on this machine, so the rules are shipped **reviewed but unexecuted**.
+The 2026-10-13 gap ("owner decision: skip — document") is **closed**: the owner's 2026-10-14 Brick 5.1 task directed execution of the matrix against the real rules. The 11 cases below are the same cases that were documented in §4 of the previous revision — none replaced, omitted, or weakened.
 
-**Exact commands to close the gap later** (Node ≥ 18 already present; one-time install):
+### How to run
 
 ```bash
-npm install -g firebase-tools
-npm install --no-save @firebase/rules-unit-testing
-npx firebase emulators:start --only firestore --project see-me-c2979 --config firebase.json
+# one-time (repo root; installs firebase-tools + rules-unit-testing locally —
+# node_modules/ is gitignored; nothing is installed globally)
+npm install
+
+# run the full matrix; starts the emulator, runs, stops it, exit code = result
+npm test
+# equivalent to:
+#   npx firebase emulators:exec --only firestore \
+#     --project demo-rider-rules-test \
+#     "node --test firestore-rules-tests/rules.test.js"
 ```
 
-Harness sketch (run in a throwaway directory; do **not** commit node_modules):
+**Prerequisites:** Node ≥ 18 (26.5.0 used) + npm; a JDK on PATH for the emulator (26.0.1 used); network on first run (firebase-tools downloads the Firestore emulator JAR into the user cache); ports 8080/9150 free.
 
-```js
-const { initializeTestEnvironment, assertSucceeds, assertFails } =
-  require("@firebase/rules-unit-testing");
-const fs = require("fs");
+**Isolation guarantees:** project id `demo-rider-rules-test` — the `demo-` prefix is reserved; the SDK and CLI refuse to talk to production with it. `emulators:exec` starts and stops the local emulator around the test process and returns non-zero if any case fails (verified: a deliberately un-fixed rules run exited 1). The suite loads the repository's actual `firestore.rules`; fixtures are seeded only through `withSecurityRulesDisabled` (privileged test setup), never through the client permissions under evaluation. No deploy commands exist in the harness; nothing was deployed.
 
-const env = await initializeTestEnvironment({
-  projectId: "demo-ridewithme",
-  firestore: { rules: fs.readFileSync("firestore.rules", "utf8"), host: "127.0.0.1", port: 8080 },
-});
-// alice = env.authenticatedContext("alice"), etc.
-```
+### Results — every case PASS
 
-**Required matrix (each = one `assertSucceeds`/`assertFails` case):**
-1. Non-member `get`/`list` on `groups/*` and `members/*` → denied; member `get` → allowed; `list` on groups → denied (no wildcard enumeration).
-2. Group create: `ownerUid == request.auth.uid`, `keys().hasOnly([...])`, name 1–50 → allowed; mismatched uid / extra key / empty name → denied; update and delete → denied.
-3. **Founding-owner batch** (group + owner member, `joinedViaCode == null`, Branch A `existsAfter`/`getAfter` coupling) → allowed; same batch with another user's group id → denied; member create *without* its group in the batch → denied.
-4. **Invited-member batch** (invitation flip `PENDING→ACCEPTED` + member create with `joinedViaCode`, Branch B) → allowed; unknown code / already `ACCEPTED` / `REVOKED` / past `expiresAt` → denied (this is the single-use guarantee).
-5. **Replay:** a second redeem attempt after step 4 → denied (invitation pre-state is `ACCEPTED`).
-6. Leave: member deletes own `members/{gid_uid}` → allowed; owner → denied; deleting someone else's membership → denied.
-7. Invitation create: owner + expiry ≥ 7 days + immutable snapshot fields → allowed; non-owner or mutated group name → denied.
-8. Invitation update: `PENDING→ACCEPTED` with `redeemedBy == request.auth.uid` and every other field equal → allowed; any field change beyond status/redeemedBy → denied; owner `PENDING→REVOKED` → allowed.
-9. Invitation read: signed-in `get` by code → allowed; `list` → owner only.
-10. **Regression:** Brick 4 `users/{uid}` rules still behave exactly as before.
-11. Budget check: no operation exceeds 10 access calls (single doc/query) / 20 (batch) — with same-path caching, the worst-case batch (member Branch B + invitation flip) was counted statically at ≈ 9 + 2 ≤ 20.
+| # | Case (as documented) | Result | Key assertions exercised |
+|---|---|---|---|
+| 1 | Read scoping: groups/members | ✅ PASS | Non-member `get`/`list` on `groups` & `members` denied; member & owner `get` allowed; `list` on `groups` denied for everyone; unauthenticated denied; members list by `groupId` (fellow member/owner) and by own `uid` allowed |
+| 2 | Group create validation; update/delete denied | ✅ PASS | Valid create allowed; `ownerUid != caller`, extra key, empty name, 51-char name, unauthenticated denied; update and delete denied |
+| 3 | Founding-owner batch (Branch A) | ✅ PASS | Group + OWNER member in one batch allowed; batch claiming a victim-owned group id denied; OWNER member without its group in the batch denied; MEMBER branch with an invitation for a *different* group denied; MEMBER without any code denied |
+| 4 | Invited-member batch (Branch B); single-use preconditions | ✅ PASS | App-shaped transaction (flip `PENDING→ACCEPTED` + member with `joinedViaCode`) allowed; unknown code / already-`ACCEPTED` / `REVOKED` / past `expiresAt` denied; member-without-flip and flip-without-member (partial writes) denied; **two-code burn batch denied (defect D2, see below)** |
+| 5 | Replay protection | ✅ PASS | Exact redeem batch replayed after acceptance denied (rules-only, client policy bypassed); bare re-update of the consumed code denied; app-shaped transaction replay denied |
+| 6 | Leave | ✅ PASS | Owner deleting own membership denied; deleting someone else's denied; unauthenticated denied; plain member leaves own membership allowed and immediately loses group read access |
+| 7 | Invitation create | ✅ PASS | Owner mint with matching `groupName` snapshot + future expiry allowed; non-owner member, non-member stranger, mutated group name, `expiresAt ≤ createdAt`, wrong initial status, non-null `redeemedBy`, extra key, unauthenticated all denied (the 7-day TTL itself remains client policy — the rules enforce `expiresAt > createdAt` and `request.time ≤ expiresAt` at redemption) |
+| 8 | Invitation update (redeem/revoke immutability) | ✅ PASS | Redeem shape without membership denied; redeem stretching `expiresAt` or rewriting `groupName` (even with membership) denied; `redeemedBy` spoofing denied; owner `PENDING→REVOKED` allowed; non-owner revoke, revoke of `ACCEPTED`, revoke mutating an immutable field, invitation delete all denied |
+| 9 | Invitation read | ✅ PASS | Signed-in `get` by code allowed (any holder); unauthenticated denied; nonexistent code reads as "not found" (not an error); `list` owner-only when pinned to own group; non-owner and unauthenticated `list` denied; unfiltered `list` denied even for owner |
+| 10 | Brick 4 `users/{uid}` regression | ✅ PASS | Own profile create/read/update allowed; create with foreign uid denied; other-user read/update denied; delete denied for everyone; `createdAt` immutable; extra keys rejected; unauthenticated denied; `list` denied |
+| 11 | Access-call budget | ✅ PASS | Worst-case operations (full redeem transaction; invitation mint with `isOwner` + group-name `get`; member list-by-group + group get) all succeed — the emulator enforces the 10/20 access-call limits and would deny over-budget requests; static worst-case count remains ≈ 9 + 2 ≤ 20 (ADR-012; same-path `get`/`getAfter` calls are cached) |
+
+Suite output: `tests 11 / pass 11 / fail 0`, `Script exited successfully (code 0)`.
+
+### Security defects found and fixed (both in `firestore.rules`)
+
+**D1 — the shipped rules file did not compile (blocker).** `memberPath(groupId, uid)` used `.../members/$(groupId)_$(uid)`; a rules path segment accepts only **one** `$(...)` interpolation, so the emulator rejected the whole file (`Error compiling rules … mismatched input '_$'`, HTTP 400). The same file would have failed at deploy time — the rules had never been executed, only reviewed. Fix (smallest): join the identifiers in a string first — `memberDocId(groupId, uid)` returns `groupId + '_' + uid`, and `memberPath(memberId)` interpolates that single value. No semantics changed; `isMember`/`isOwner`/both `getAfter` call sites updated mechanically.
+
+**D2 — cross-code burn in the redeem rule (security).** The invitation-redeem `update` rule required `getAfter(member).uid` and `.groupId` but **not** `.joinedViaCode == <this code>` — weaker than ADR-012's documented contract ("member's `getAfter()` … with the same `joinedViaCode`"). A hostile client could commit one batch that flipped **N** pending invitations to `ACCEPTED` (with `redeemedBy = self`) while creating only **one** membership, permanently consuming the other codes without joining. Demonstrated: with the check removed, case 4's burn assertion fails (`batch succeeded`); with the check, the batch is denied. Fix (smallest, secure): one added condition on the existing (cached, same-path) `getAfter` — `… .data.joinedViaCode == code` where `code` is the invitation document id. No other rule loosened; no client-side validation substituted; budget unchanged. The legit app path (`FirebaseInvitationRepository` writes `joinedViaCode = invitation.code`) is unaffected — re-verified by the full 11/11 pass after the fix.
+
+Regression policy: both defects are pinned by case 3/4 assertions in `firestore-rules-tests/rules.test.js`; the whole 11-case matrix (including all previously passing cases) was re-run after each fix.
+
+### Emulator-verified vs. still unverified
+
+- **Verified here (emulator):** the rules file compiles; the documented allow/deny matrix; the single-use/replay coupling under real `get()`/`getAfter()` evaluation; Brick 4 profile rules unchanged; worst-case operations within access-call limits.
+- **Not verified here:** live Firebase integration (needs owner `google-services.json` — Scenario B), behavior on real devices, iOS runtime (no Xcode), and server-side enforcement against the production project's deployed rules (nothing was deployed).
 
 ## 5. Toolchain change made to enable host tests
 
@@ -113,10 +124,31 @@ const env = await initializeTestEnvironment({
 
 ## 7. Known limitations carried into the completion report
 
-- Rules coupling (single-use redemption) is **designed to guarantee, unverified in execution** — the single biggest gap; commands in §4.
 - Owner cannot leave a group (no ownership transfer in this brick); no group rename/dissolve; no stored member counts (always derived).
 - Open-code invitations only (no per-user invites); codes never expire *from storage* — expiry is derived at read time; no background cleanup of expired/accepted documents (they age via no TTL policy — see ADR-012 follow-ups).
+- The 7-day invitation TTL is **client policy** (`GroupPolicy`); the rules enforce `expiresAt > createdAt` at mint and `request.time ≤ expiresAt` at redemption — a hostile owner could mint a longer-lived code.
 - Offline Firestore write queueing may keep the UI spinner until the write acks (no local-ack illusion); a double-tapped "show invite" can mint two active codes (last one wins in the UI; both remain valid until expiry — accepted for this brick).
 - `members.displayName` is a snapshot at join time and can go stale if the profile later changes.
+- A direct `get` on a **nonexistent** `members/*` document is denied (rules fault on null `resource.data` → PERMISSION_DENIED). This matches the app, which pre-checks membership with a query (never a direct get — `FirebaseInvitationRepository`); `invitations/*` gets of nonexistent codes intentionally read as "not found" for any signed-in holder.
 - Brick 4 observation: `UserProfile` still stores `kotlinx.datetime.Instant` in Firestore via reflection-based serialization — brick 5's own writes use explicit `Timestamp` maps instead (`GroupFirestoreMaps`), so only the brick 4 path carries that runtime-unverified risk.
 - Scenario B (live Firebase) and iOS link/run remain blocked on owner config / Xcode, unchanged from brick 4.
+
+## 8. Suggested commit message (not committed)
+
+```
+test: execute Brick 5 Firestore security-rules matrix on the emulator; fix 2 rule defects
+
+- Add isolated emulator harness (firebase.json, package.json, firestore-rules-tests/):
+  demo-rider-rules-test project id, loads the repo's real firestore.rules, seeded via
+  withSecurityRulesDisabled; `npm test` = emulators:exec, non-zero exit on failure.
+- Execute the documented 11-case matrix: 11/11 PASS (read scoping, group validation,
+  Branch A/B coupling, replay, leave, invitation create/update/read, Brick 4 users
+  regression, access-call budget).
+- Fix D1: rules did not compile — path segment had two $(...) interpolations
+  (memberPath); join ids in a string first. Would have failed at deploy.
+- Fix D2: redeem rule required getAfter(member).uid/groupId but not joinedViaCode,
+  allowing one batch to burn N pending codes with a single membership; require
+  joinedViaCode == code (ADR-012 contract). Demonstrated by failing test before fix.
+- Re-verify: full matrix green after fixes; ktlintCheck, :androidApp:assembleDebug,
+  :composeApp:testAndroidHostTest (213), :composeApp:desktopTest (185) all green.
+```

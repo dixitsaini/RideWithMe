@@ -1,9 +1,9 @@
 # Project Status
 
-**Status:** Brick 5 (Groups & Membership Foundation) — build + all test suites verified; awaiting owner review  
+**Status:** Brick 5 (Groups & Membership Foundation) — build + all test suites verified; **security-rules emulator matrix executed 2026-10-14 (11/11 PASS, 2 rule defects fixed)**; awaiting owner review  
 **Current phase:** P0 — Foundation  
 **Current brick:** Brick 5 — groups, memberships, single-use invitations, security rules (ADR-012)  
-**Last verified:** 2026-10-13 (Brick 5: ktlint, `:androidApp:assembleDebug`, Android host tests **213**, desktop tests **185**, iOS klib compile — all green; security-rules emulator run = documented gap, owner decision)
+**Last verified:** 2026-10-14 (Firestore security rules emulator matrix **11/11 PASS** via `npm test`; Gradle suite re-run green: ktlint, `:androidApp:assembleDebug`, Android host tests **213**, desktop tests **185**; iOS klib compile 2026-10-13)
 
 ## Verified environment (Brick 1 session)
 - Repository: Git branch `new-changes`, clean tree at `25c3e14` (Brick 0) before Brick 1 edits
@@ -188,7 +188,7 @@ Full report: `docs/VERIFICATION_RESULTS_BRICK5.md`.
 | Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **213 tests, 0 failures** (23 classes; brick 4 baseline 143 → +70) |
 | Desktop compile + tests | `./gradlew :composeApp:desktopTest` | ✅ **185 tests, 0 failures** (21 classes; brick 4 baseline 132 → +53) |
 | iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
-| Firestore security rules (emulator) | `firebase-tools` + `@firebase/rules-unit-testing` | ⚠️ **Not run** — owner decision 2026-10-13 "Skip — document the gap"; exact commands + 11-case matrix in `docs/VERIFICATION_RESULTS_BRICK5.md` §4 |
+| Firestore security rules (emulator) | `npm test` (→ `firebase emulators:exec --only firestore --project demo-rider-rules-test "node --test firestore-rules-tests/rules.test.js"`) | ✅ **11/11 cases PASS, exit 0** (2026-10-14) — two rule defects found & fixed first (non-compiling path syntax; missing `joinedViaCode == code` redeem check); matrix + evidence in `docs/VERIFICATION_RESULTS_BRICK5.md` §4 |
 | Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
 
 Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for Android host tests (D-036) — Firestore's `FirebaseFirestoreException$Code` static-init calls `android.util.SparseArray.get`, which the JVM android.jar stub otherwise rejects.
@@ -238,7 +238,7 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - [x] Brick 5: Android Firestore repositories (batch/transaction), explicit map encoding, SecureRandom code minting
 - [x] Brick 5: security rules for groups/members/invitations written (default-deny preserved; Brick 4 rules untouched)
 - [x] Brick 5: tests — 185 desktop / 213 Android host, 0 failures; ktlint green; iOS klib compiles; D-015 privacy audit
-- [ ] Brick 5: security-rules emulator matrix — **documented gap** (owner declined `firebase-tools` install; commands in VERIFICATION_RESULTS_BRICK5 §4)
+- [x] Brick 5: security-rules emulator matrix — **executed 2026-10-14, 11/11 PASS** (`npm test`; harness in `firestore-rules-tests/`, demo-only project id, nothing deployed; 2 defects found & fixed, regression-pinned)
 - [ ] Brick 5: Scenario B live create/join/leave (needs owner `google-services.json`)
 - [ ] Brick 5: device acceptance (manual steps below)
 - [ ] Brick 5: iOS runtime (no Xcode)
@@ -253,7 +253,7 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - **Q-007 (owner, new):** background location execution policy (background permission vs foreground service, sampling, buffering) — deliberately deferred at brick 2; investigation in ADR-004 §6. Required before any background recording work (brick 5/7).
 - ~~**Brick 4 Android build blocker**~~ **Resolved 2026-10-13** — it was a wrong named argument (`isEnabled` instead of `enabled`) in the Android auth screens, not a Compose Multiplatform/AndroidX API conflict. Android build, Android host tests (143), desktop tests (132), iOS klib compile and ktlint all pass. Evidence: `docs/VERIFICATION_RESULTS_BRICK4.md`.
 - **Brick 4 remaining limitations:** Scenario B (real `google-services.json`) and live Firebase are unverified pending an owner-supplied config; iOS cannot be linked/run without Xcode; `ResetPasswordScreen.onResetSent` is never invoked (pre-existing — no "reset sent" confirmation state exists yet).
-- **Brick 5 remaining limitations:** `firestore.rules` groups block reviewed but **never executed** (single-use redemption is *designed to guarantee, unverified* — owner chose to document the gap on 2026-10-13; commands + 11-case matrix in `docs/VERIFICATION_RESULTS_BRICK5.md` §4); live create/join blocked on `google-services.json`; iOS/desktop run honest `PlatformUnavailable` (iOS link still Xcode-blocked); deliberate scope cuts — owner cannot leave own group, no rename/dissolve, open-code invites only, no invitation cleanup.
+- **Brick 5 remaining limitations:** ~~`firestore.rules` groups block reviewed but never executed~~ **executed on the emulator 2026-10-14 (11/11 PASS)** — remaining gaps are live Firebase (`google-services.json`-blocked Scenario B) and device/iOS runs; deliberate scope cuts unchanged — owner cannot leave own group, no rename/dissolve, open-code invites only, no invitation cleanup; the 7-day TTL is client policy (rules enforce `expiresAt > createdAt` and `request.time ≤ expiresAt`).
 - **JDK note:** D-009 pins JDK 21 (CI uses 21); this session verified with JDK 17 (JVM target is 17). Both are expected to work; CI remains the JDK 21 gate.
 - **Xcode:** iOS **klib compilation now verified** (2026-10-13, `compileKotlinIosArm64` + `compileKotlinIosSimulatorArm64`), but the iOS app cannot be linked or run — this machine has Apple CommandLineTools only, no Xcode (deployment target 15.0).
 - **Gradle on new machines:** if the wrapper distribution is not cached and the network is slow, increase the wrapper `networkTimeout` or pre-seed `~/.gradle/wrapper/dists` (documented in the Brick 1 report).
@@ -284,7 +284,7 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - **Brick 3:** the location card on Home and the map recenter are separate ViewModels over the same provider — after granting permission from the map-side recenter, the location card may need one extra tap to re-evaluate (accepted; documented in ADR-010 §7 context; merging the flows is a later UX decision).
 - **Brick 3:** marker positions are applied per composition (`rememberMarkerState` keyed by id) — marker *upserts* (moving an existing marker's position without recreation) will need explicit state handling when real marker data arrives.
 
-- **Brick 5:** the rules coupling that makes redemption single-use (invitation `ACCEPTED` ⇔ member created) has **never been executed** — no emulator run exists; it is reasoned about statically (§4 of the brick-5 report lists the exact matrix to run).
+- **Brick 5:** ~~the rules coupling that makes redemption single-use has never been executed~~ **executed 2026-10-14 on the Firestore emulator** — 11/11 documented cases PASS, including replay denial, partial-write denial, expiry/revocation, and the Brick 4 `users` regression (`docs/VERIFICATION_RESULTS_BRICK5.md` §4). Two defects were caught by execution: the rules file did not compile (two `$(...)` interpolations in one path segment), and the redeem rule was missing `joinedViaCode == code` (cross-code burn). Both fixed in `firestore.rules` with regression tests.
 - **Brick 5:** offline Firestore writes may keep the create/join spinner up until the write acks (honest, no local-ack illusion); a double-tapped "Show invite code" can mint two simultaneously valid codes (both work until expiry — accepted); `members.displayName` is a join-time snapshot that can go stale.
 - **Brick 5:** no cleanup of expired/accepted invitation documents; no per-user invites; no group rename/dissolve/ownership transfer — all deliberate scope cuts recorded in ADR-012.
 - **Brick 5:** `GroupError.PlatformUnavailable.reason` strings are compile-time constants per composition root (desktop/iOS) — changing the wording needs a rebuild, not a config change.
@@ -346,4 +346,4 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 46. **Desktop:** `./gradlew :composeApp:run` → Groups shows the honest desktop-unavailable reason (shared UI, no fake data). **iOS** (when Xcode exists): expected to show the same pattern — unvalidated.
 
 ## Next proposed brick
-Brick 6 — active ride lifecycle (remainder of blueprint 04 "Brick 4"): active ride authority, start-once, continue-existing-ride, membership-aware ride authorization; tests for all transitions, duplicate requests, back/cancel, membership changes; UI reflects authoritative state. Prerequisites for review: owner approval of Brick 5; strongly recommended first — execute the security-rules matrix (`docs/VERIFICATION_RESULTS_BRICK5.md` §4) and supply Scenario B config so ride rules can be validated live rather than only statically. **Awaiting owner approval.**
+Brick 6 — active ride lifecycle (remainder of blueprint 04 "Brick 4"): active ride authority, start-once, continue-existing-ride, membership-aware ride authorization; tests for all transitions, duplicate requests, back/cancel, membership changes; UI reflects authoritative state. Prerequisites for review: owner approval of Brick 5; the security-rules matrix is now executed (`docs/VERIFICATION_RESULTS_BRICK5.md` §4 — 11/11 PASS, `npm test`); Scenario B config is still needed so ride rules can be validated live rather than only on the emulator. **Awaiting owner approval.**
