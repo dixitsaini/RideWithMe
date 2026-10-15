@@ -1,9 +1,9 @@
 # Project Status
 
-**Status:** Brick 5 (Groups & Membership Foundation) — build + all test suites verified; **security-rules emulator matrix executed 2026-10-14 (11/11 PASS, 2 rule defects fixed)**; awaiting owner review  
+**Status:** Brick 7 (Live Group Map & Real-Time Location Sharing) — build + all test suites verified; **security-rules emulator matrix executed 2026-10-15 (22/22 PASS, live-location cases 17–22 + bricks 5–6 regression); awaiting owner review**  
 **Current phase:** P0 — Foundation  
-**Current brick:** Brick 5 — groups, memberships, single-use invitations, security rules (ADR-012)  
-**Last verified:** 2026-10-14 (Firestore security rules emulator matrix **11/11 PASS** via `npm test`; Gradle suite re-run green: ktlint, `:androidApp:assembleDebug`, Android host tests **213**, desktop tests **185**; iOS klib compile 2026-10-13)
+**Current brick:** Brick 7 — foreground-only live location sharing (Q-007 → D-042), live map screen, locations schema + rules  
+**Last verified:** 2026-10-15 (Firestore security rules emulator matrix **22/22 PASS** via `npm test`; Gradle suite: ktlint, `:androidApp:assembleDebug`, `compileAndroidMain`, desktop compile, Android host tests **324**, desktop tests **266**, iOS klib compile — all green; full report: `docs/VERIFICATION_RESULTS_BRICK7.md`)
 
 ## Verified environment (Brick 1 session)
 - Repository: Git branch `new-changes`, clean tree at `25c3e14` (Brick 0) before Brick 1 edits
@@ -193,6 +193,53 @@ Full report: `docs/VERIFICATION_RESULTS_BRICK5.md`.
 
 Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for Android host tests (D-036) — Firestore's `FirebaseFirestoreException$Code` static-init calls `android.util.SparseArray.get`, which the JVM android.jar stub otherwise rejects.
 
+## Brick 6 — what it implements (ADR-013, log D-039/D-040/D-041)
+- **Domain (commonMain):** `feature/ride/domain` — `ActiveRide` (groupId, startedBy, startedByName|null, startedAt), `RideStartResult(ride, created)`, `RideError` sealed hierarchy (+ `toUserMessage()`), `RideRepository` contract (`getActiveRide`/`startRide`/`endRide`), `RideUseCases` (signed-in gate → group-id validation → repository → privacy-safe logging; `startedByName` from the authenticated profile, never fabricated), `ValidateGroupIdUseCase`.
+- **Schema + rules:** `activeRides/{groupId}` — document id IS the groupId; **existence == active** (no status field); start = create (exact schema, `startedBy == caller`, member-only), update always denied, end = delete by **any current member** (starter may leave); `get` member-only, `list` denied; per-group uniqueness only (no global one-ride-per-user rule). Bricks 4–5 rules untouched; default-deny preserved. **Executed on the emulator 2026-10-15 — cases 12–16 PASS, brick 5 matrix re-ran green (16/16).**
+- **Android data layer:** `FirebaseRideRepository` — read-first start/end transactions (idempotent retry returns `{created=false}`; already-ended returns `null`); `RideFirestoreMaps` explicit map encoding (primitives + `Timestamp`, no POJO; document id authoritative) + error mapping by `Code.name`/class name only (path privacy, extends D-015/D-037); `AppClock` for `startedAt`.
+- **Shared UI:** `RideScreen` + `RideViewModel` (shared commonMain, same deviation as D-034) — **load-only on open (D-007)**, explicit start, explicit **confirmed** end (dialog; nothing ends on Back/close/cancel — D-008), honest "already running"/"already ended" messages, offline/cached-state notice with Refresh, signed-out gate with `returnAfterSignIn()`; public suspend cores as the test seam (MapViewModel pattern).
+- **Navigation/DI:** `Destination.Ride` (`ride/{groupId}` + `rideRoute()`); group details gains an **"Open ride"** button that navigates+loads only (never starts); one `ridesModule(logger)` added to all three existing Koin containers; desktop/iOS bind honest `UnavailableRideRepository` with per-platform reason constants. **No new dependencies.**
+- **Tests:** +40 shared (`RideModelsTest` 6, `RideUseCasesTest` 17, `RideViewModelTest` 14, `AppModulesTest` +1, `DestinationsTest` +2), +15 androidHost (`RideFirestoreMapsTest` incl. path-privacy regression), +5 emulator rules cases (12–16).
+
+## Verification evidence (Brick 6, 2026-10-15, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK6.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` (no residual changes) |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Desktop compile + tests | `./gradlew :composeApp:compileKotlinDesktop :composeApp:desktopTest` | ✅ **225 tests, 0 failures** (brick 5 baseline 185 → +40) |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **268 tests, 0 failures** (brick 5 baseline 213 → +55) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `npm test` (→ `firebase emulators:exec --only firestore --project demo-rider-rules-test "node --test firestore-rules-tests/rules.test.js"`) | ✅ **16/16 cases PASS, exit 0** (2026-10-15) — ride cases 12–16 + full brick 5 regression; two **test-harness** defects fixed first (wrong fixture group for the not-found read; `withSecurityRulesDisabled` return-value misuse) — `firestore.rules` semantics unchanged |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+
+## Brick 7 — what it implements (log D-042; Q-007 partially resolved)
+- **Q-007 → D-042 — foreground-only sharing:** explicit consent dialog is the only path to the foreground permission prompt (`requestForegroundPermission()`, never `ACCESS_BACKGROUND_LOCATION`); **no background service, no background modes, no collection while merely open**; `ON_STOP` stops the session **and deletes the rider's own location doc** (cleanup failure logged as a warning only); `ON_START` re-validates permission + active ride before any resume (no silent re-collection). Background execution remains an open owner decision.
+- **Domain (commonMain):** `feature/liveLocation/domain` — `SharedRiderLocation` (latest-value-only; `toString` inherits `GeoPoint`'s `<redacted>`), `LocationFreshness` + `freshnessAt` (Fresh ≤15 s / Stale ≤120 s / Expired >120 s; Expired pins not rendered, Fresh/Stale always text-labeled per D-013), `distanceMeters` (haversine), `LiveLocationError` sealed hierarchy (+ `toUserMessage()`), `LiveLocationRepository` contract (publish/stopSharing/observe), `LiveLocationPolicy.shouldPublish` (5 s floor / 20 m movement / 30 s heartbeat, pure), `LiveShareSession` (pre-checks permission+services+ride before any subscription; `SessionStarted → Published* → Stopped|Failed` event contract; `CancellationException` rethrown; any non-Terminal exception → honest `Failed`).
+- **Schema + rules:** `activeRides/{groupId}/locations/{uid}` — document id **is** the uid (path == data.uid == auth.uid); fields exactly `uid`, `latitude`, `longitude`, `accuracyMeters`, `updatedAt` (== `request.time`), `rideStartedAt` (== ride's `startedAt` = generation). `get` = member + generation-checked; `list` = member + `limit ≤ 500` only (rules cannot inspect `where`-filters; `resource` unbound for `list` — generation pinned client-side, enforced per-doc on `get`); `create` = self + exact schema + valid coords + server time + current generation; `update` = same + generation immutable + ≥5 s rate limit; `delete` = **self-only, no ride requirement** (cleanup survives ride end). Bricks 4–6 rules and default-deny untouched. **Executed on the emulator 2026-10-15 — cases 17–22 PASS, full matrix 22/22.**
+- **Platform stream + storage:** `LocationStreamProvider` contract (commonMain) with `AndroidLocationStreamProvider` (fused, foreground-only, min-distance filtering) and honest `Unavailable*` bindings for desktop/iOS (per-platform reason constants → `PlatformUnavailable`); Android `FirebaseLiveLocationRepository` + `LiveLocationFirestoreMaps` explicit map encoding (no POJO; `serverTimestamp` written separately; document id authoritative for uid) + error mapping by `Code.name`/class name only (path privacy, extends D-015/D-037).
+- **Shared UI:** `LiveMapScreen` + `LiveMapViewModel` (commonMain, `MapViewModel` seam pattern) — map-first layout with existing recenter controls, consent dialog → `requestStartSharing()`, sharing controls, member list with freshness labels, one-shot messages (6 s auto-clear), lifecycle observer (`LocalLifecycleOwner` + `LifecycleEventObserver` → `onBackgrounded()`/`onForegrounded()`); load **never** requests permission or starts sharing (D-042/D-007). Ride screen gains an **"Open live map"** button (active rides only).
+- **Navigation/DI:** `Destination.LiveMap` (`live-map/{groupId}` + `liveMapRoute()`); one `liveMapModule(logger)` added to all three Koin containers (`LiveMapViewModel` + singleton `LiveShareSession`); desktop/iOS bind `UnavailableLiveLocationRepository`/`UnavailableLocationStreamProvider`. **No new dependencies.**
+- **Tests:** +41 shared (`LiveLocationModelsTest` 6, `LiveLocationPolicyTest` 7, `LiveShareSessionTest` 9, `LiveMapViewModelTest` 16, `AppModulesTest` +1, `DestinationsTest` +2), +15 androidHost (`LiveLocationFirestoreMapsTest` incl. path-privacy + coordinate-redaction regressions), +6 emulator rules cases (17–22).
+
+## Verification evidence (Brick 7, 2026-10-15, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK7.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Desktop compile + tests | `./gradlew :composeApp:compileKotlinDesktop :composeApp:desktopTest` | ✅ **266 tests, 0 failures** (brick 6 baseline 225 → +41) |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **324 tests, 0 failures** (brick 6 baseline 268 → +56) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `npm test` (→ `firebase emulators:exec --only firestore --project demo-rider-rules-test "node --test firestore-rules-tests/rules.test.js"`) | ✅ **22/22 cases PASS, exit 0** (2026-10-15) — live-location cases 17–22 + full bricks 5–6 regression; three accepted rules limitations documented (D-042 / report §4) |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+
 ## Reused from Brick 0/1 (unchanged behavior)
 - `App.kt` root + `LocalAppLogger`; `Main.kt`/`MainViewController` entry points; `MainActivity` (edge-to-edge, now in `:androidApp`)
 - Navigation structure (`Destination`, NavHost wiring, testTag hooks), Home + ShellInfo flows, `AppError`, `AppLogger`/`LogSanitizer`; iOS framework wiring in `iosApp` (unchanged task/paths)
@@ -242,6 +289,23 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - [ ] Brick 5: Scenario B live create/join/leave (needs owner `google-services.json`)
 - [ ] Brick 5: device acceptance (manual steps below)
 - [ ] Brick 5: iOS runtime (no Xcode)
+- [x] Brick 6: ride domain/contracts/use cases, ViewModel (load-never-starts), shared ride screen, navigation, DI
+- [x] Brick 6: Android Firestore ride repository (read-first transactions) + explicit map encoding + privacy-safe error mapping
+- [x] Brick 6: security rules for activeRides (existence == active; start-once; any-member end; default-deny preserved)
+- [x] Brick 6: tests — 225 desktop / 268 Android host, 0 failures; ktlint green; iOS klibs compile; D-015 privacy audit
+- [x] Brick 6: security-rules emulator matrix — **executed 2026-10-15, 16/16 PASS** (ride cases 12–16 + brick 5 regression; two test-harness defects fixed, rules semantics unchanged)
+- [ ] Brick 6: Scenario B live start/end (needs owner `google-services.json`)
+- [ ] Brick 6: device acceptance (manual steps below)
+- [ ] Brick 6: iOS runtime (no Xcode)
+- [x] Brick 7: Q-007 → D-042 foreground-only sharing (consent gate, no background permission/service; background deletes own doc; resume re-validates)
+- [x] Brick 7: liveLocation domain (models/freshness/distance, policy, repository contract, share session) + shared LiveMap screen/ViewModel + navigation + DI
+- [x] Brick 7: Android fused location stream + Firestore repository with explicit map encoding + honest desktop/iOS Unavailable bindings
+- [x] Brick 7: security rules for locations subcollection (self-only publish, schema/coords/server-time/generation validation, 5 s rate limit, generation-checked get, self-only rideless delete; default-deny and bricks 4–6 untouched)
+- [x] Brick 7: tests — 266 desktop / 324 Android host, 0 failures; ktlint green; iOS klibs compile; D-015 privacy audit (no coordinates, no background permission)
+- [x] Brick 7: security-rules emulator matrix — **executed 2026-10-15, 22/22 PASS** (live-location cases 17–22 + full bricks 5–6 regression; three accepted rules limitations documented in D-042/report §4)
+- [ ] Brick 7: Scenario B live publish/read (needs owner `google-services.json`)
+- [ ] Brick 7: device acceptance with the real fused stream (manual steps below)
+- [ ] Brick 7: iOS runtime (no Xcode)
 
 ## In progress
 - None (stopped at brick boundary per workflow)
@@ -250,7 +314,7 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - **Q-001 (owner):** confirm development app IDs (`com.riderapp.dev`, "Rider App (dev)") per ADR-008.
 - **Q-002 → partially resolved (brick 3):** Google Maps selected as the initial provider per the owner's Brick 3 prompt (ADR-010, D-020/D-021). **Still owner/open:** iOS renderer integration (Xcode + SPM wiring + device verification, Q-004 blocker), and configuring the actual Maps API key + key restrictions + billing (`secrets.properties`, ADR-010 §4).
 - **D-009 → Q-006:** ~~AGP 9 compatibility flags~~ **Resolved 2026-10-11** — module migration executed per ADR-009/log D-016; `android.builtInKotlin=false` and `android.newDsl=false` removed from `gradle.properties`. No AGP 10 deadline pressure remains.
-- **Q-007 (owner, new):** background location execution policy (background permission vs foreground service, sampling, buffering) — deliberately deferred at brick 2; investigation in ADR-004 §6. Required before any background recording work (brick 5/7).
+- **Q-007 → partially resolved (brick 7, D-042):** **foreground-only** sharing is implemented and emulator-verified — explicit consent, foreground permission only, session stops **and deletes the rider's own doc** on backgrounding, resume re-validates permission + active ride. **Still open (owner):** background execution policy if ever desired (background permission model, foreground-service type, sampling/buffering) — deliberately not implemented or permissioned in this brick.
 - ~~**Brick 4 Android build blocker**~~ **Resolved 2026-10-13** — it was a wrong named argument (`isEnabled` instead of `enabled`) in the Android auth screens, not a Compose Multiplatform/AndroidX API conflict. Android build, Android host tests (143), desktop tests (132), iOS klib compile and ktlint all pass. Evidence: `docs/VERIFICATION_RESULTS_BRICK4.md`.
 - **Brick 4 remaining limitations:** Scenario B (real `google-services.json`) and live Firebase are unverified pending an owner-supplied config; iOS cannot be linked/run without Xcode; `ResetPasswordScreen.onResetSent` is never invoked (pre-existing — no "reset sent" confirmation state exists yet).
 - **Brick 5 remaining limitations:** ~~`firestore.rules` groups block reviewed but never executed~~ **executed on the emulator 2026-10-14 (11/11 PASS)** — remaining gaps are live Firebase (`google-services.json`-blocked Scenario B) and device/iOS runs; deliberate scope cuts unchanged — owner cannot leave own group, no rename/dissolve, open-code invites only, no invitation cleanup; the 7-day TTL is client policy (rules enforce `expiresAt > createdAt` and `request.time ≤ expiresAt`).
@@ -288,6 +352,21 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 - **Brick 5:** offline Firestore writes may keep the create/join spinner up until the write acks (honest, no local-ack illusion); a double-tapped "Show invite code" can mint two simultaneously valid codes (both work until expiry — accepted); `members.displayName` is a join-time snapshot that can go stale.
 - **Brick 5:** no cleanup of expired/accepted invitation documents; no per-user invites; no group rename/dissolve/ownership transfer — all deliberate scope cuts recorded in ADR-012.
 - **Brick 5:** `GroupError.PlatformUnavailable.reason` strings are compile-time constants per composition root (desktop/iOS) — changing the wording needs a rebuild, not a config change.
+
+- **Brick 6:** no ride duration, telemetry, GPS, or member presence in this brick — `activeRides` holds only lifecycle facts; those need later bricks (Q-007 background policy first).
+- **Brick 6:** per-group uniqueness only — a user may hold active rides in multiple groups simultaneously (deliberate; no global one-ride-per-user rule in storage or rules).
+- **Brick 6:** reading the ride of a **nonexistent/unauthorized groupId** is a rules denial (membership `exists()` cannot succeed), not "not found" — intentional (no existence probing); the app only reads rides for groups reached through membership.
+- **Brick 6:** offline start may keep the busy indicator up until the transaction acks (honest, no local-ack illusion); rapid duplicate taps are UX-guarded (disabled button + in-flight guard) — the real boundary is the rules, emulator-proven.
+- **Brick 6:** `startedByName` is a start-time snapshot and can go stale if the profile later changes; `RideError.PlatformUnavailable.reason` strings are compile-time constants per composition root (same as brick 5).
+- **Brick 6:** live Firebase start/end and device acceptance remain Scenario-B/device-blocked, unchanged from bricks 4–5.
+
+- **Brick 7:** **foreground-only by design (D-042)** — no background permission, service, buffering, or collection while backgrounded; background execution remains an open owner decision (Q-007).
+- **Brick 7:** rules `list` cannot enforce the generation filter (Firestore rules cannot inspect `where`-filters; `resource` unbound for `list`) — membership + `limit ≤ 500` only; the app pins the generation client-side, `get` enforces it per document, and self-only delete cleans up. A member sending a deliberately unfiltered list could briefly read same-group leftovers; no cross-group leak is possible (emulator-verified, D-042).
+- **Brick 7:** a client that deletes then recreates its own doc bypasses the 5 s **update** rate limit (creates have no prior state) — accepted; recreate still enforces `updatedAt == request.time` and the current generation. The emulator has no clock control, so rate-limit tests seed `updatedAt`.
+- **Brick 7:** background-cleanup failure (delete on `ON_STOP`) is logged as a warning only — the doc lingers until the author's next stop-sharing or ride end; stale docs age to Expired and are not rendered.
+- **Brick 7:** the real fused-location stream, consent dialog, and live publish/read have **not** been exercised on a device by the agent — stream behavior is proven against fakes (`ControlledStreamProvider`/`FakeLocationProvider`); lifecycle observer wiring itself is untested (the state transitions it triggers are covered in `LiveMapViewModelTest`).
+- **Brick 7:** desktop/iOS are honest `Unavailable*` bindings with compile-time reason constants (same pattern as bricks 5–6); runtime unvalidated.
+- **Brick 7:** on-disk `updatedAt` is written as `FieldValue.serverTimestamp` (rules enforce it equals `request.time`) — freshness classification of *published* docs therefore runs against server time, while the client's fix timestamp drives only in-session gating/labeling before the write acks.
 
 ## Manual device acceptance steps (Brick 1; post-ADR-009 task names)
 1. Install: `./gradlew :androidApp:installDebug` (JDK 17+, Android SDK present) or install `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
@@ -345,5 +424,34 @@ Test-config change: `composeApp` now sets `isReturnDefaultValues = true` for And
 45. Standard checks on all three group screens: system Back + in-content Back, rotation, TalkBack focus/labels, dark mode, large font — nothing clipped.
 46. **Desktop:** `./gradlew :composeApp:run` → Groups shows the honest desktop-unavailable reason (shared UI, no fake data). **iOS** (when Xcode exists): expected to show the same pattern — unvalidated.
 
+## Manual device acceptance steps (Brick 6 — active ride; owner to run, needs Scenario B config)
+47. **Prerequisite:** `google-services.json` in place, signed in, member of a group; reinstall (`./gradlew :androidApp:installDebug`). Without config, verify the honest fallback first: group details' **Open ride** shows the ride screen's sign-in/unavailable states — **never a fabricated ride**.
+48. Group details → **Open ride** → ride screen opens showing "Checking for an active ride…" then **"No active ride"** + **Start ride**. Opening/returning/Back must never start a ride or request location (D-007) — verify by leaving and reopening; the state must still be "No active ride" unless someone started one.
+49. Tap **Start ride** → busy indicator → **"Ride in progress"** card: "Started by <you>" + "Started just now". No coordinates, no duration, no GPS prompt anywhere.
+50. On a second account/device in the same group: Open ride → the card appears immediately (authoritative read). Start on the second device while the first ride is active → honest message **"A ride was already running — you've joined it."** with the same card (start-once holds).
+51. As a **member who did not start** the ride: tap **End ride** → confirmation dialog ("The active ride for this group will be ended for everyone.") → confirm → card clears with **"Ride ended."** Any current member may end — not only the starter.
+52. Tap **End ride** again after the ride is gone → the button is not present in the empty state (end is ignored when no ride is active). Starting again after absence works — restart allowed.
+53. **Starter leaves the group** (brick 5 Leave) while their ride is active → the departed starter can no longer open/see or end the ride (denied → honest error state with Retry); a remaining member (e.g. the owner) **can** end the orphaned ride; a fresh ride may start afterwards.
+54. **Back/close never ends:** while a ride is active, navigate Back to group details, reopen — ride still active. Force-stop and relaunch the app, reopen — ride still active (authoritative restore).
+55. **Confirm-dialog cancel:** End ride → "Keep riding" → nothing changes; system Back on the dialog dismisses it.
+56. Offline check (airplane mode with a prior load): cached state shows "You're offline — showing saved ride state." + **Refresh**; start/end while offline keep the honest busy/error states until acked — no fake success.
+57. Signed-out check: sign out → Open ride → "Sign in to see this group's ride" gate; sign in returns to the ride screen.
+58. Standard checks: rotation, TalkBack labels/focus (Start ride / End ride / End ride confirm / Keep riding), dark mode, large font — nothing clipped. **Privacy/logcat:** `adb logcat -d | grep -i riderapp` → no coordinates, no ride payloads, no tokens.
+59. **Desktop:** `./gradlew :composeApp:run` → ride surfaces show the honest desktop-unavailable reason. **iOS** (when Xcode exists): expected same pattern — unvalidated.
+
+## Manual device acceptance steps (Brick 7 — live map; owner to run, needs Scenario B config)
+60. **Prerequisite:** `google-services.json` in place, Maps API key configured (brick 3), signed in, member of a group with an **active ride** (brick 6); reinstall (`./gradlew :androidApp:installDebug`). Without config, verify the honest fallback first: the live map shows sign-in/unavailable states — **never fabricated member pins**.
+61. Ride screen (ride active) → **Open live map** → live map opens: real map, recenter control as in brick 3, member list below, and a **"Share my location"** button — opening the screen must NOT trigger a permission prompt and must NOT start sharing. Tapping the button shows the **consent dialog** ("who can see you", "stops when you background the app") BEFORE any system prompt; Decline closes it with nothing shared.
+62. Consent → **only the foreground permission dialog** appears (Precise works; there must be **no** "allow all the time" background prompt). Deny → honest message, sharing stays off, "Start sharing" retry works. With device location off → honest services-disabled message + settings recovery.
+63. Grant → **Start sharing** → busy → sharing state "Sharing with the group" + the rider's own pin appears (or the member list shows "you"); your doc exists at `activeRides/{groupId}/locations/{uid}`. Second device/account in the same group: open the live map → the first rider's pin appears with a **"Fresh"** label; after ~2 min without movement the label becomes **"Stale"** (color + text, never a bare dot).
+64. **Foreground-only proof (D-042):** background the app (Home button) while sharing → return → sharing shows **paused** and a message; verify via Firestore console/second device that **your document was deleted on backgrounding**, not silently updated. Foreground again → sharing resumes only after re-validation (permission still granted + ride still active) — no resume after revoking permission or ending the ride.
+65. **Permission revocation mid-use:** Settings → revoke location while backgrounded → return → resume attempt shows the honest permission message; **no silent re-collection**. End the ride (brick 6) → live map shows the ride-ended state; publishing stops; leftover docs clean up via self-delete as authors stop sharing.
+66. **Generation isolation:** after the ride ends and a **new ride starts**, the map must show only new-generation pins — old pins must not reappear (client pins the query; `get` enforces per doc; emulator-proven case 22).
+67. **Rate/policy behavior:** while sharing continuously, writes must not exceed ~1/5 s (check Firestore console timestamps); stationary sharing keeps publishing on the 30 s heartbeat; a walk moves pins at the 20 m threshold. (Session policy is unit-tested; this is the device-level sanity check.)
+68. **Stop sharing** explicit button → session stops, your doc is deleted, state shows "You've stopped sharing your location."; the consent flow runs again on the next share (explicit stop clears the opt-in, backgrounding does not).
+69. **Privacy/logcat:** `adb logcat -d | grep -i riderapp` → **no coordinates, no accuracy, no timestamps+position pairs, no tokens** in any app line (structured params only: groupId/uid/error class). Screen must show no raw coordinates outside the map pins themselves.
+70. **Standard checks:** rotation, Back (never crashes; leaving the screen does not by itself stop or start sharing — only backgrounding/stop/end do), TalkBack labels (consent buttons, Start/Stop sharing, member rows announce freshness), dark mode (map night style + labels), large font — nothing clipped.
+71. **Desktop:** `./gradlew :composeApp:run` → live map shows the honest desktop-unavailable reason (no fake pins, consent dialog never appears). **iOS** (when Xcode exists): expected same honest pattern — unvalidated.
+
 ## Next proposed brick
-Brick 6 — active ride lifecycle (remainder of blueprint 04 "Brick 4"): active ride authority, start-once, continue-existing-ride, membership-aware ride authorization; tests for all transitions, duplicate requests, back/cancel, membership changes; UI reflects authoritative state. Prerequisites for review: owner approval of Brick 5; the security-rules matrix is now executed (`docs/VERIFICATION_RESULTS_BRICK5.md` §4 — 11/11 PASS, `npm test`); Scenario B config is still needed so ride rules can be validated live rather than only on the emulator. **Awaiting owner approval.**
+Brick 8 — trip management/sharing or the next approved blueprint slice (blueprint 04: navigation + trip recording builds on the active ride; communication/safety need their own decisions). Prerequisites for review: owner approval of Brick 7; live-location rules are emulator-verified (`docs/VERIFICATION_RESULTS_BRICK7.md` §4 — 22/22 PASS, `npm test`); Scenario B config still needed for live publish/read and device acceptance. Background execution (Q-007 remainder) stays an open owner decision — no brick proceeds on it implicitly. **Awaiting owner approval.**

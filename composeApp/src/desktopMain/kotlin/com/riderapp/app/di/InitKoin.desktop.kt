@@ -11,12 +11,18 @@ import com.riderapp.app.feature.groups.data.UnavailableGroupRepository
 import com.riderapp.app.feature.groups.data.UnavailableInvitationRepository
 import com.riderapp.app.feature.groups.domain.GroupRepository
 import com.riderapp.app.feature.groups.domain.InvitationRepository
+import com.riderapp.app.feature.liveLocation.data.UnavailableLiveLocationRepository
+import com.riderapp.app.feature.liveLocation.domain.LiveLocationRepository
 import com.riderapp.app.feature.location.LocationProvider
+import com.riderapp.app.feature.location.LocationStreamProvider
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.UnavailableLocationProvider
+import com.riderapp.app.feature.location.UnavailableLocationStreamProvider
 import com.riderapp.app.feature.location.UnavailableSettingsOpener
 import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.UnavailableMapPlatformSupport
+import com.riderapp.app.feature.ride.data.UnavailableRideRepository
+import com.riderapp.app.feature.ride.domain.RideRepository
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -38,6 +44,14 @@ import org.koin.dsl.module
  *
  * Brick 5 honesty: groups/invitations have no desktop implementation in this
  * build; both contracts resolve to explicit unavailable implementations.
+ *
+ * Brick 6 honesty: the active-ride lifecycle has no desktop implementation
+ * in this build; the contract resolves to an explicit unavailable
+ * implementation — never a fake ride.
+ *
+ * Brick 7 honesty: live location sharing has no desktop implementation in
+ * this build; both contracts resolve to explicit unavailable
+ * implementations — never a fake pin.
  */
 const val DESKTOP_LOCATION_UNAVAILABLE_REASON =
     "Desktop has no location integration in this build."
@@ -57,6 +71,12 @@ const val DESKTOP_GROUPS_UNAVAILABLE_REASON =
 const val DESKTOP_INVITATIONS_UNAVAILABLE_REASON =
     "Invitations are not available for the desktop target in this build."
 
+const val DESKTOP_RIDES_UNAVAILABLE_REASON =
+    "Rides are not available for the desktop target in this build."
+
+const val DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON =
+    "Live location sharing is not available for the desktop target in this build."
+
 fun initKoinDesktop(logger: AppLogger = PrintAppLogger()) {
     startKoinIfAbsent {
         modules(
@@ -65,6 +85,8 @@ fun initKoinDesktop(logger: AppLogger = PrintAppLogger()) {
             mapViewModelModule(),
             authModule(logger),
             groupsModule(logger),
+            ridesModule(logger),
+            liveMapModule(logger),
             desktopPlatformModule(),
         )
     }
@@ -82,4 +104,9 @@ internal fun desktopPlatformModule(): Module =
         // Groups unavailable (brick 5)
         single<GroupRepository> { UnavailableGroupRepository(DESKTOP_GROUPS_UNAVAILABLE_REASON) }
         single<InvitationRepository> { UnavailableInvitationRepository(DESKTOP_INVITATIONS_UNAVAILABLE_REASON) }
+        // Rides unavailable (brick 6)
+        single<RideRepository> { UnavailableRideRepository(DESKTOP_RIDES_UNAVAILABLE_REASON) }
+        // Live location unavailable (brick 7)
+        single<LiveLocationRepository> { UnavailableLiveLocationRepository(DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON) }
+        single<LocationStreamProvider> { UnavailableLocationStreamProvider(DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON) }
     }

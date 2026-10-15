@@ -11,8 +11,12 @@ import com.riderapp.app.feature.groups.domain.GroupUseCases
 import com.riderapp.app.feature.groups.ui.CreateOrJoinViewModel
 import com.riderapp.app.feature.groups.ui.GroupDetailsViewModel
 import com.riderapp.app.feature.groups.ui.GroupsViewModel
+import com.riderapp.app.feature.liveLocation.domain.LiveShareSession
+import com.riderapp.app.feature.liveLocation.ui.LiveMapViewModel
 import com.riderapp.app.feature.location.LocationViewModel
 import com.riderapp.app.feature.map.MapViewModel
+import com.riderapp.app.feature.ride.domain.RideUseCases
+import com.riderapp.app.feature.ride.ui.RideViewModel
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModelOf
@@ -78,6 +82,42 @@ fun groupsModule(logger: AppLogger): Module =
         // Use cases are stateless; provide as singletons.
         single<GroupUseCases> {
             GroupUseCases(get(), get(), get(), get(), logger = logger)
+        }
+    }
+
+/**
+ * Active-ride lifecycle feature bindings (brick 6). The RideRepository
+ * contract is implemented in platform modules (Firestore on Android,
+ * explicit unavailable elsewhere); use cases and the ViewModel live in
+ * commonMain.
+ */
+fun ridesModule(logger: AppLogger): Module =
+    module {
+        viewModelOf(::RideViewModel)
+        // Use cases are stateless; provide as singletons.
+        single<RideUseCases> {
+            RideUseCases(get(), get(), logger = logger)
+        }
+    }
+
+/**
+ * Live group map / real-time location sharing feature bindings (brick 7,
+ * D-042). Platform modules supply `LiveLocationRepository` and
+ * `LocationStreamProvider` (Firestore/fused on Android, explicit
+ * unavailable elsewhere); the session orchestrator and ViewModel live in
+ * commonMain. The session is stateless between runs (its Volatile stop
+ * flag is reset on each [LiveShareSession.share]); provide as a singleton
+ * so stop() from any caller reaches the active session.
+ */
+fun liveMapModule(logger: AppLogger): Module =
+    module {
+        viewModelOf(::LiveMapViewModel)
+        single {
+            LiveShareSession(
+                locationProvider = get(),
+                streamProvider = get(),
+                repository = get(),
+            )
         }
     }
 

@@ -29,6 +29,8 @@ import com.riderapp.app.feature.groups.ui.CreateOrJoinGroupScreen
 import com.riderapp.app.feature.groups.ui.GroupDetailsScreen
 import com.riderapp.app.feature.groups.ui.GroupsScreen
 import com.riderapp.app.feature.home.HomeScreen
+import com.riderapp.app.feature.liveLocation.ui.LiveMapScreen
+import com.riderapp.app.feature.ride.ui.RideScreen
 import com.riderapp.app.feature.shell.ShellInfoScreen
 
 object AppTestTags {
@@ -83,6 +85,20 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
     fun navigateToGroup(groupId: String) {
         navController.navigate(groupDetailsRoute(groupId)) {
             popUpTo(Destination.Groups.route) { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
+    /** Opens the group's ride screen with group detail beneath it (Back returns there). */
+    fun navigateToRide(groupId: String) {
+        navController.navigate(rideRoute(groupId)) {
+            launchSingleTop = true
+        }
+    }
+
+    /** Opens the group's live map with the ride screen beneath it (Back returns there). */
+    fun navigateToLiveMap(groupId: String) {
+        navController.navigate(liveMapRoute(groupId)) {
             launchSingleTop = true
         }
     }
@@ -194,6 +210,28 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
                     onLeft = {
                         navController.popBackStack(Destination.Groups.route, inclusive = false)
                     },
+                    onOpenRide = { navigateToRide(groupId) },
+                )
+            }
+            composable(
+                route = Destination.Ride.route,
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType }),
+            ) { entry ->
+                val groupId = entry.arguments?.read { getString("groupId") }.orEmpty()
+                RideScreen(
+                    groupId = groupId,
+                    onSignIn = { returnAfterSignIn() },
+                    onOpenLiveMap = { navigateToLiveMap(groupId) },
+                )
+            }
+            composable(
+                route = Destination.LiveMap.route,
+                arguments = listOf(navArgument("groupId") { type = NavType.StringType }),
+            ) { entry ->
+                val groupId = entry.arguments?.read { getString("groupId") }.orEmpty()
+                LiveMapScreen(
+                    groupId = groupId,
+                    onSignIn = { returnAfterSignIn() },
                 )
             }
         }

@@ -16,14 +16,24 @@ import com.riderapp.app.feature.groups.domain.InvitationRepository
 import com.riderapp.app.feature.groups.ui.CreateOrJoinViewModel
 import com.riderapp.app.feature.groups.ui.GroupDetailsViewModel
 import com.riderapp.app.feature.groups.ui.GroupsViewModel
+import com.riderapp.app.feature.liveLocation.data.UnavailableLiveLocationRepository
+import com.riderapp.app.feature.liveLocation.domain.LiveLocationRepository
+import com.riderapp.app.feature.liveLocation.domain.LiveShareSession
+import com.riderapp.app.feature.liveLocation.ui.LiveMapViewModel
 import com.riderapp.app.feature.location.LocationProvider
+import com.riderapp.app.feature.location.LocationStreamProvider
 import com.riderapp.app.feature.location.LocationViewModel
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.UnavailableLocationProvider
+import com.riderapp.app.feature.location.UnavailableLocationStreamProvider
 import com.riderapp.app.feature.location.UnavailableSettingsOpener
 import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.MapViewModel
 import com.riderapp.app.feature.map.UnavailableMapPlatformSupport
+import com.riderapp.app.feature.ride.data.UnavailableRideRepository
+import com.riderapp.app.feature.ride.domain.RideRepository
+import com.riderapp.app.feature.ride.domain.RideUseCases
+import com.riderapp.app.feature.ride.ui.RideViewModel
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -34,10 +44,11 @@ import kotlin.test.assertSame
 
 /**
  * DI registration/resolution (brick 2 §8, extended brick 3 §10 for the map
- * feature, extended brick 4 §10 for the auth feature, extended brick 5 for groups). Uses koin-core only
- * (start/stop/get) against the real shared modules plus a platform-shaped
- * fake module — equivalent to a platform module without requiring a platform
- * runtime.
+ * feature, extended brick 4 §10 for the auth feature, extended brick 5 for
+ * groups, extended brick 6 for rides, extended brick 7 for live location).
+ * Uses koin-core only (start/stop/get) against the real shared modules plus
+ * a platform-shaped fake module — equivalent to a platform module without
+ * requiring a platform runtime.
  */
 class AppModulesTest {
     private val testPlatformModule =
@@ -56,6 +67,9 @@ class AppModulesTest {
             }
             single<GroupRepository> { UnavailableGroupRepository("test") }
             single<InvitationRepository> { UnavailableInvitationRepository("test") }
+            single<RideRepository> { UnavailableRideRepository("test") }
+            single<LiveLocationRepository> { UnavailableLiveLocationRepository("test") }
+            single<LocationStreamProvider> { UnavailableLocationStreamProvider("test") }
         }
 
     @AfterTest
@@ -73,6 +87,8 @@ class AppModulesTest {
                 mapViewModelModule(),
                 authModule(logger),
                 groupsModule(logger),
+                ridesModule(logger),
+                liveMapModule(logger),
                 testPlatformModule,
             )
         }
@@ -89,6 +105,15 @@ class AppModulesTest {
         assertNotNull(koin.get<GroupRepository>(), "platform GroupRepository must resolve")
         assertNotNull(koin.get<InvitationRepository>(), "platform InvitationRepository must resolve")
         assertNotNull(koin.get<GroupUseCases>(), "GroupUseCases must resolve with both repositories bound")
+        // Brick 6: exactly one RideRepository binding, resolvable through the container.
+        assertNotNull(koin.get<RideRepository>(), "platform RideRepository must resolve")
+        assertNotNull(koin.get<RideUseCases>(), "RideUseCases must resolve with the RideRepository bound")
+        // Single-binding check: a second resolution returns the same singleton.
+        assertSame(koin.get<RideRepository>(), koin.get<RideRepository>(), "RideRepository must be a single binding")
+        // Brick 7: live-location contracts resolve; the session is a singleton.
+        assertNotNull(koin.get<LiveLocationRepository>(), "platform LiveLocationRepository must resolve")
+        assertNotNull(koin.get<LocationStreamProvider>(), "platform LocationStreamProvider must resolve")
+        assertSame(koin.get<LiveShareSession>(), koin.get<LiveShareSession>(), "LiveShareSession must be a single binding")
     }
 
     @Test
@@ -148,6 +173,35 @@ class AppModulesTest {
         assertNotNull(koin.get<GroupDetailsViewModel>(), "GroupDetailsViewModel must be constructible from the container")
         // Factory semantics: a fresh instance per resolution (per screen entry).
         assertNotNull(koin.get<GroupsViewModel>())
+    }
+
+    @Test
+    fun rideViewModelResolvesWithConstructorInjection() {
+        startKoin {
+            modules(commonAppModule(NoOpAppLogger), authModule(NoOpAppLogger), ridesModule(NoOpAppLogger), testPlatformModule)
+        }
+        val koin =
+            org.koin.core.context.GlobalContext
+                .get()
+        assertNotNull(koin.get<RideUseCases>(), "RideUseCases must resolve")
+        assertNotNull(koin.get<RideRepository>(), "RideRepository must resolve")
+        assertNotNull(koin.get<RideViewModel>(), "RideViewModel must be constructible from the container")
+        // Factory semantics: a fresh instance per resolution (per screen entry).
+        assertNotNull(koin.get<RideViewModel>())
+    }
+
+    @Test
+    fun liveMapViewModelResolvesWithConstructorInjection() {
+        startKoin {
+            modules(commonAppModule(NoOpAppLogger), liveMapModule(NoOpAppLogger), testPlatformModule)
+        }
+        val koin =
+            org.koin.core.context.GlobalContext
+                .get()
+        assertNotNull(koin.get<LiveShareSession>(), "LiveShareSession must resolve")
+        assertNotNull(koin.get<LiveMapViewModel>(), "LiveMapViewModel must be constructible from the container")
+        // Factory semantics: a fresh instance per resolution (per screen entry).
+        assertNotNull(koin.get<LiveMapViewModel>())
     }
 
     @Test

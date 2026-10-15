@@ -107,7 +107,7 @@ fun HomeScreen(
                 )
                 Text(
                     text =
-                        "Groups are ready — rides, trips and navigation " +
+                        "Groups and rides are ready — trips and navigation " +
                             "are planned for later milestones.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

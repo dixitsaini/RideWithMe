@@ -11,12 +11,18 @@ import com.riderapp.app.feature.groups.data.UnavailableGroupRepository
 import com.riderapp.app.feature.groups.data.UnavailableInvitationRepository
 import com.riderapp.app.feature.groups.domain.GroupRepository
 import com.riderapp.app.feature.groups.domain.InvitationRepository
+import com.riderapp.app.feature.liveLocation.data.UnavailableLiveLocationRepository
+import com.riderapp.app.feature.liveLocation.domain.LiveLocationRepository
 import com.riderapp.app.feature.location.LocationProvider
+import com.riderapp.app.feature.location.LocationStreamProvider
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.UnavailableLocationProvider
+import com.riderapp.app.feature.location.UnavailableLocationStreamProvider
 import com.riderapp.app.feature.location.UnavailableSettingsOpener
 import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.UnavailableMapPlatformSupport
+import com.riderapp.app.feature.ride.data.UnavailableRideRepository
+import com.riderapp.app.feature.ride.domain.RideRepository
 import org.koin.core.module.Module
 import org.koin.dsl.module
 import platform.Foundation.NSDate
@@ -58,6 +64,12 @@ const val IOS_GROUPS_UNAVAILABLE_REASON =
 const val IOS_INVITATIONS_UNAVAILABLE_REASON =
     "Invitations require the Firebase iOS SDK; see ADR-012 for the iOS follow-up."
 
+const val IOS_RIDES_UNAVAILABLE_REASON =
+    "Rides require the Firebase iOS SDK; see ADR-013 for the iOS follow-up."
+
+const val IOS_LIVE_LOCATION_UNAVAILABLE_REASON =
+    "Live location sharing requires the Firebase iOS SDK and Core Location; see ADR-013."
+
 fun initKoinIos(logger: AppLogger = PrintAppLogger()) {
     startKoinIfAbsent {
         modules(
@@ -66,6 +78,8 @@ fun initKoinIos(logger: AppLogger = PrintAppLogger()) {
             mapViewModelModule(),
             authModule(logger),
             groupsModule(logger),
+            ridesModule(logger),
+            liveMapModule(logger),
             iosPlatformModule(),
         )
     }
@@ -83,4 +97,9 @@ internal fun iosPlatformModule(): Module =
         // Groups unavailable (brick 5)
         single<GroupRepository> { UnavailableGroupRepository(IOS_GROUPS_UNAVAILABLE_REASON) }
         single<InvitationRepository> { UnavailableInvitationRepository(IOS_INVITATIONS_UNAVAILABLE_REASON) }
+        // Rides unavailable (brick 6)
+        single<RideRepository> { UnavailableRideRepository(IOS_RIDES_UNAVAILABLE_REASON) }
+        // Live location unavailable (brick 7)
+        single<LiveLocationRepository> { UnavailableLiveLocationRepository(IOS_LIVE_LOCATION_UNAVAILABLE_REASON) }
+        single<LocationStreamProvider> { UnavailableLocationStreamProvider(IOS_LIVE_LOCATION_UNAVAILABLE_REASON) }
     }

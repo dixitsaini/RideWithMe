@@ -80,6 +80,7 @@ object GroupTestTags {
     const val LEAVE_CONFIRM_BUTTON = "group_leave_confirm_button"
     const val LEAVE_CANCEL_BUTTON = "group_leave_cancel_button"
     const val OWNER_CANNOT_LEAVE = "group_owner_cannot_leave"
+    const val OPEN_RIDE_BUTTON = "group_open_ride_button"
 }
 
 /**
@@ -543,6 +544,7 @@ private fun InvitationPreviewCard(
 fun GroupDetailsScreen(
     groupId: String,
     onLeft: () -> Unit,
+    onOpenRide: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: GroupDetailsViewModel = koinViewModel(),
 ) {
@@ -577,6 +579,7 @@ fun GroupDetailsScreen(
                 onShowInvitation = { viewModel.showInvitation() },
                 onRevokeInvitation = { viewModel.revokeInvitation() },
                 onClearMessage = { viewModel.clearMessage() },
+                onOpenRide = onOpenRide,
                 modifier = modifier,
             )
         }
@@ -590,6 +593,7 @@ private fun GroupDetailsContent(
     onShowInvitation: () -> Unit,
     onRevokeInvitation: () -> Unit,
     onClearMessage: () -> Unit,
+    onOpenRide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmLeave by remember { mutableStateOf(false) }
@@ -635,6 +639,20 @@ private fun GroupDetailsContent(
                         .fillMaxWidth()
                         .testTag(GroupTestTags.BUSY),
             )
+        }
+
+        // Brick 6: opening the ride screen only reads authoritative ride
+        // state — it never starts a ride (D-007).
+        Button(
+            onClick = onOpenRide,
+            enabled = !state.busy,
+            modifier =
+                Modifier
+                    .widthIn(max = Size.ContentMaxWidth)
+                    .fillMaxWidth()
+                    .testTag(GroupTestTags.OPEN_RIDE_BUTTON),
+        ) {
+            Text("Open ride", style = MaterialTheme.typography.labelLarge)
         }
 
         Card(modifier = Modifier.widthIn(max = Size.ContentMaxWidth).fillMaxWidth()) {

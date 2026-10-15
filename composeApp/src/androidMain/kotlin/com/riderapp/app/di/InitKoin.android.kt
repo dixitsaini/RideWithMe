@@ -15,13 +15,19 @@ import com.riderapp.app.feature.groups.data.FirebaseInvitationRepository
 import com.riderapp.app.feature.groups.data.SecureRandomSource
 import com.riderapp.app.feature.groups.domain.GroupRepository
 import com.riderapp.app.feature.groups.domain.InvitationRepository
+import com.riderapp.app.feature.liveLocation.data.FirebaseLiveLocationRepository
+import com.riderapp.app.feature.liveLocation.domain.LiveLocationRepository
+import com.riderapp.app.feature.liveLocation.platform.AndroidLocationStreamProvider
 import com.riderapp.app.feature.location.LocationProvider
+import com.riderapp.app.feature.location.LocationStreamProvider
 import com.riderapp.app.feature.location.SettingsOpener
 import com.riderapp.app.feature.location.platform.AndroidLocationProvider
 import com.riderapp.app.feature.location.platform.AndroidPermissionRequester
 import com.riderapp.app.feature.location.platform.AndroidSettingsOpener
 import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.platform.AndroidMapPlatformSupport
+import com.riderapp.app.feature.ride.data.FirebaseRideRepository
+import com.riderapp.app.feature.ride.domain.RideRepository
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -42,6 +48,8 @@ fun initKoinAndroid(
             mapViewModelModule(),
             authModule(logger),
             groupsModule(logger),
+            ridesModule(logger),
+            liveMapModule(logger),
             androidPlatformModule(app),
         )
     }
@@ -64,4 +72,10 @@ internal fun androidPlatformModule(app: Application): Module =
         // Groups + invitations (brick 5): real Firestore implementations.
         single<GroupRepository> { FirebaseGroupRepository(get(), get(), get()) }
         single<InvitationRepository> { FirebaseInvitationRepository(get(), get(), get(), SecureRandomSource()) }
+        // Active ride lifecycle (brick 6): real Firestore implementation.
+        single<RideRepository> { FirebaseRideRepository(get(), get(), get()) }
+        // Live group map / real-time location sharing (brick 7): real
+        // Firestore publish/observe + fused continuous stream (D-042).
+        single<LiveLocationRepository> { FirebaseLiveLocationRepository(get(), get()) }
+        single<LocationStreamProvider> { AndroidLocationStreamProvider(app) }
     }

@@ -236,6 +236,151 @@ service cloud.firestore {
     }
 
     // ============================================================
+    // Active rides (brick 6) — a document here IS an active ride
+    // ============================================================
+    // The document id is the groupId; existence means "a ride is active
+    // for this group" (ADR-013). There is no status field: starting is a
+    // create, ending is a delete, and update is always denied — so a
+    // second start can never overwrite the first, and the rules enforce
+    // start-once independently of any client transaction.
+    // Any current member may end the ride: the initiator may leave the
+    // group, and restricting end to the starter would orphan the ride.
+    // ============================================================
+    match /activeRides/{groupId} {
+      // Only a signed-in current member may read their group's ride.
+      // No resource.data is touched, so for a group the caller belongs to
+      // a missing document reads as "no active ride" (not-found), never as
+      // a denial. A groupId with no membership for the caller is denied —
+      // same as groups and members (no existence probing).
+      allow get: if signedIn() && isMember(groupId, request.auth.uid);
+
+      // No collection enumeration.
+      allow list: if false;
+
+      // Create: an authenticated current member starting a ride for their
+      // own group, with exactly the agreed schema. The document must not
+      // already exist (create semantics — an overwrite would be an update,
+      // which is denied below), which is what makes start-once hold.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'startedBy', 'startedByName', 'startedAt'])
+        && request.resource.data.groupId == groupId
+        && request.resource.data.startedBy == request.auth.uid
+        && (request.resource.data.startedByName == null || request.resource.data.startedByName is string)
+        && request.resource.data.startedAt is timestamp
+        && isMember(groupId, request.auth.uid);
+
+      // Immutable: no field may change while the ride is active.
+      allow update: if false;
+
+      // End: any authenticated current member may delete the group's
+      // active ride document.
+      allow delete: if signedIn() && isMember(groupId, request.auth.uid);
+
+      // ============================================================
+      // Live member locations (brick 7) — latest-value-only per member
+      // ============================================================
+      // `activeRides/{groupId}/locations/{uid}`: one document per member
+      // for the *current* ride generation. Fields exactly: uid, latitude,
+      // longitude, accuracyMeters, updatedAt, rideStartedAt. The document
+      // id is the member's uid (path == data.uid == auth.uid — no
+      // spoofing surface). Generation: rideStartedAt must equal the ride
+      // document's startedAt, so a previous ride's documents are
+      // invisible to a current ride's query (list additionally requires
+      // the query to pin that generation).
+      //
+      // Rate limit: updates must be >= 5 s apart (request.time -
+      // resource.data.updatedAt). Creates have no prior state to compare,
+      // so the update rate limit does not apply to the first write —
+      // a client that deletes then recreates its own doc can bypass the
+      // update interval; accepted limitation (no history is kept, and
+      // recreate still enforces updatedAt == request.time).
+      //
+      // Delete is self-only and does NOT require the ride to still exist,
+      // so cleanup works after the ride ended or membership was lost.
+      //
+      // Access budget: ride get + membership exists = 2 gets/op (within
+      // the 10/op cap; repeated same-path calls are cached).
+      // ============================================================
+      match /locations/{uid} {
+        // Read (get): the caller's own or any member's latest location for
+        // the current generation. A missing ride document makes the get()
+        // below fault, which denies — "no active ride" reads as denied,
+        // never as an empty live map with no ride context.
+        allow get: if signedIn()
+          && isMember(groupId, request.auth.uid)
+          && resource.data.rideStartedAt == get(/databases/$(database)/documents/activeRides/$(groupId)).data.startedAt;
+
+        // Read (list): membership + sane page size only. Firestore rules
+        // cannot inspect query where-filters, and `resource` is not bound
+        // for list queries (only get/update/delete/create bind a single
+        // resource document), so a per-document generation check is not
+        // expressible here — attempting it faults (verified on the
+        // emulator). Generation scoping is therefore:
+        //   - CLIENT: the app always queries with
+        //     where rideStartedAt == the current ride's startedAt, so a
+        //     previous ride's documents never appear on the live map
+        //   - RULES: get() per document enforces generation on individual
+        //     reads; delete (self-only) lets each member clean up their
+        //     own doc after a ride ends, so old-generation docs do not
+        //     accumulate under normal operation
+        //   - ACCEPTED LIMITATION: a group member who deliberately sends
+        //     an unfiltered list could briefly read leftover docs from a
+        //     previous ride of the SAME group until each author's
+        //     stop-sharing delete runs. No cross-group leak is possible
+        //     (isMember gates the whole subcollection), and the app never
+        //     issues such a query. Documented in D-042 / VERIFICATION_
+        //     RESULTS_BRICK7.md.
+        // Limit stays within a sane page size so a compromised client
+        // cannot request unbounded result sets.
+        allow list: if signedIn()
+          && isMember(groupId, request.auth.uid)
+          && (request.query.limit == null || request.query.limit <= 500);
+
+        // Publish (create): the signed-in member publishes only their own
+        // document (path uid == auth.uid == data.uid), with exactly the
+        // agreed schema, valid coordinate ranges, server receive time as
+        // updatedAt, and the current ride's generation. Rate-limited
+        // updates are handled below; this is the first write.
+        allow create: if signedIn()
+          && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid', 'latitude', 'longitude', 'accuracyMeters', 'updatedAt', 'rideStartedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.latitude is number
+          && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
+          && request.resource.data.longitude is number
+          && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
+          && request.resource.data.accuracyMeters is number
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.rideStartedAt is timestamp
+          && request.resource.data.rideStartedAt == get(/databases/$(database)/documents/activeRides/$(groupId)).data.startedAt
+          && isMember(groupId, request.auth.uid);
+
+        // Refresh (update): same identity/schema/generation rules as
+        // create, plus: the generation field is immutable, and at least
+        // 5 s must have elapsed since the previous write (rate limit).
+        allow update: if signedIn()
+          && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid', 'latitude', 'longitude', 'accuracyMeters', 'updatedAt', 'rideStartedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.latitude is number
+          && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
+          && request.resource.data.longitude is number
+          && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
+          && request.resource.data.accuracyMeters is number
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.rideStartedAt == resource.data.rideStartedAt
+          && request.resource.data.rideStartedAt == get(/databases/$(database)/documents/activeRides/$(groupId)).data.startedAt
+          && request.time - resource.data.updatedAt >= duration.value(5, 's')
+          && isMember(groupId, request.auth.uid);
+
+        // Cleanup: the owner of the document may delete it — only their
+        // own (path uid == auth.uid). No ride-existence or membership
+        // requirement, so stop-sharing works after the ride ended.
+        allow delete: if signedIn() && uid == request.auth.uid;
+      }
+    }
+
+    // ============================================================
     // Everything else — default deny
     // ============================================================
     match /{document=**} {

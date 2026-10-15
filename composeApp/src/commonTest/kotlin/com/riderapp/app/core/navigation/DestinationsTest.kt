@@ -33,4 +33,28 @@ class DestinationsTest {
         assertEquals("group-details/abc123", groupDetailsRoute("abc123"))
         assertTrue(allDestinations.none { it.route == groupDetailsRoute("abc123") })
     }
+
+    @Test
+    fun `brick 6 ride destination exists`() {
+        assertTrue(allDestinations.any { it.route == "ride/{groupId}" })
+    }
+
+    @Test
+    fun `ride route helper fills the placeholder`() {
+        assertEquals("ride/abc123", rideRoute("abc123"))
+        // The concrete route is never registered as a destination pattern.
+        assertTrue(allDestinations.none { it.route == rideRoute("abc123") })
+    }
+
+    @Test
+    fun `brick 7 live map destination exists`() {
+        assertTrue(allDestinations.any { it.route == "live-map/{groupId}" })
+    }
+
+    @Test
+    fun `live map route helper fills the placeholder`() {
+        assertEquals("live-map/abc123", liveMapRoute("abc123"))
+        // The concrete route is never registered as a destination pattern.
+        assertTrue(allDestinations.none { it.route == liveMapRoute("abc123") })
+    }
 }
