@@ -8,6 +8,14 @@ import com.riderapp.app.feature.auth.domain.AuthUseCases
 import com.riderapp.app.feature.auth.domain.ProfileUseCases
 import com.riderapp.app.feature.auth.domain.UserProfileRepository
 import com.riderapp.app.feature.auth.ui.AuthViewModel
+import com.riderapp.app.feature.destination.DestinationPlatformSupport
+import com.riderapp.app.feature.destination.UnavailableDestinationPlatformSupport
+import com.riderapp.app.feature.destination.data.UnavailableDestinationSearchRepository
+import com.riderapp.app.feature.destination.data.UnavailableRouteProvider
+import com.riderapp.app.feature.destination.domain.DestinationSearchRepository
+import com.riderapp.app.feature.destination.domain.DestinationUseCases
+import com.riderapp.app.feature.destination.domain.RouteProvider
+import com.riderapp.app.feature.destination.ui.DestinationPlannerViewModel
 import com.riderapp.app.feature.groups.data.UnavailableGroupRepository
 import com.riderapp.app.feature.groups.data.UnavailableInvitationRepository
 import com.riderapp.app.feature.groups.domain.GroupRepository
@@ -30,10 +38,20 @@ import com.riderapp.app.feature.location.UnavailableSettingsOpener
 import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.MapViewModel
 import com.riderapp.app.feature.map.UnavailableMapPlatformSupport
+import com.riderapp.app.feature.navigation.domain.NavigationSession
+import com.riderapp.app.feature.navigation.ui.NavigationViewModel
 import com.riderapp.app.feature.ride.data.UnavailableRideRepository
 import com.riderapp.app.feature.ride.domain.RideRepository
 import com.riderapp.app.feature.ride.domain.RideUseCases
 import com.riderapp.app.feature.ride.ui.RideViewModel
+import com.riderapp.app.feature.trips.data.LocalTripStorage
+import com.riderapp.app.feature.trips.data.UnavailableLocalTripStorage
+import com.riderapp.app.feature.trips.domain.TripStore
+import com.riderapp.app.feature.trips.domain.TripUseCases
+import com.riderapp.app.feature.trips.export.TripShareHandoff
+import com.riderapp.app.feature.trips.export.UnavailableTripShareHandoff
+import com.riderapp.app.feature.trips.ui.TripDetailViewModel
+import com.riderapp.app.feature.trips.ui.TripHistoryViewModel
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -70,6 +88,11 @@ class AppModulesTest {
             single<RideRepository> { UnavailableRideRepository("test") }
             single<LiveLocationRepository> { UnavailableLiveLocationRepository("test") }
             single<LocationStreamProvider> { UnavailableLocationStreamProvider("test") }
+            single<DestinationPlatformSupport> { UnavailableDestinationPlatformSupport("test") }
+            single<DestinationSearchRepository> { UnavailableDestinationSearchRepository("test") }
+            single<RouteProvider> { UnavailableRouteProvider("test") }
+            single<LocalTripStorage> { UnavailableLocalTripStorage("test") }
+            single<TripShareHandoff> { UnavailableTripShareHandoff("test") }
         }
 
     @AfterTest
@@ -89,6 +112,9 @@ class AppModulesTest {
                 groupsModule(logger),
                 ridesModule(logger),
                 liveMapModule(logger),
+                destinationModule(logger),
+                navigationModule(logger),
+                tripsModule(logger),
                 testPlatformModule,
             )
         }
@@ -114,6 +140,39 @@ class AppModulesTest {
         assertNotNull(koin.get<LiveLocationRepository>(), "platform LiveLocationRepository must resolve")
         assertNotNull(koin.get<LocationStreamProvider>(), "platform LocationStreamProvider must resolve")
         assertSame(koin.get<LiveShareSession>(), koin.get<LiveShareSession>(), "LiveShareSession must be a single binding")
+        // Brick 8: destination search + route preview contracts resolve.
+        assertNotNull(koin.get<DestinationPlatformSupport>(), "platform DestinationPlatformSupport must resolve")
+        assertNotNull(koin.get<DestinationSearchRepository>(), "platform DestinationSearchRepository must resolve")
+        assertNotNull(koin.get<RouteProvider>(), "platform RouteProvider must resolve")
+        assertNotNull(koin.get<DestinationUseCases>(), "DestinationUseCases must resolve with both repositories bound")
+        // Brick 9: navigation session, trip store and use cases resolve.
+        assertNotNull(koin.get<NavigationSession>(), "NavigationSession must resolve")
+        assertSame(koin.get<NavigationSession>(), koin.get<NavigationSession>(), "NavigationSession must be a single binding")
+        assertNotNull(koin.get<LocalTripStorage>(), "platform LocalTripStorage must resolve")
+        assertNotNull(koin.get<TripStore>(), "TripStore must resolve with LocalTripStorage bound")
+        assertNotNull(koin.get<TripUseCases>(), "TripUseCases must resolve with TripStore bound")
+        // Brick 10: the share handoff resolves through the platform module.
+        assertNotNull(koin.get<TripShareHandoff>(), "TripShareHandoff must resolve through the platform module")
+        assertSame(
+            koin.get<TripShareHandoff>(),
+            koin.get<TripShareHandoff>(),
+            "TripShareHandoff must be a single binding",
+        )
+    }
+
+    @Test
+    fun tripViewModelsResolveWithConstructorInjection() {
+        startKoin {
+            modules(commonAppModule(NoOpAppLogger), tripsModule(NoOpAppLogger), testPlatformModule)
+        }
+        val koin =
+            org.koin.core.context.GlobalContext
+                .get()
+        assertNotNull(koin.get<TripHistoryViewModel>(), "TripHistoryViewModel must be constructible from the container")
+        // Factory semantics: a fresh instance per resolution (per screen entry).
+        assertNotNull(koin.get<TripHistoryViewModel>())
+        assertNotNull(koin.get<TripDetailViewModel>(), "TripDetailViewModel must be constructible with the handoff bound")
+        assertNotNull(koin.get<TripDetailViewModel>())
     }
 
     @Test
@@ -178,7 +237,16 @@ class AppModulesTest {
     @Test
     fun rideViewModelResolvesWithConstructorInjection() {
         startKoin {
-            modules(commonAppModule(NoOpAppLogger), authModule(NoOpAppLogger), ridesModule(NoOpAppLogger), testPlatformModule)
+            modules(
+                commonAppModule(NoOpAppLogger),
+                authModule(NoOpAppLogger),
+                ridesModule(NoOpAppLogger),
+                // Brick 9: RideViewModel now takes NavigationSession (which
+                // needs TripStore) so ending a ride can finalize navigation.
+                navigationModule(NoOpAppLogger),
+                tripsModule(NoOpAppLogger),
+                testPlatformModule,
+            )
         }
         val koin =
             org.koin.core.context.GlobalContext
@@ -202,6 +270,38 @@ class AppModulesTest {
         assertNotNull(koin.get<LiveMapViewModel>(), "LiveMapViewModel must be constructible from the container")
         // Factory semantics: a fresh instance per resolution (per screen entry).
         assertNotNull(koin.get<LiveMapViewModel>())
+    }
+
+    @Test
+    fun destinationViewModelResolvesWithConstructorInjection() {
+        startKoin {
+            modules(commonAppModule(NoOpAppLogger), destinationModule(NoOpAppLogger), testPlatformModule)
+        }
+        val koin =
+            org.koin.core.context.GlobalContext
+                .get()
+        val viewModel = koin.get<DestinationPlannerViewModel>()
+        assertNotNull(viewModel, "DestinationPlannerViewModel must be constructible from the container")
+        // Factory semantics: a fresh instance per resolution (per screen entry).
+        assertNotNull(koin.get<DestinationPlannerViewModel>())
+    }
+
+    @Test
+    fun destinationUseCasesResolveWithBothRepositoriesBound() {
+        startKoin {
+            modules(commonAppModule(NoOpAppLogger), destinationModule(NoOpAppLogger), testPlatformModule)
+        }
+        val koin =
+            org.koin.core.context.GlobalContext
+                .get()
+        assertNotNull(koin.get<DestinationUseCases>(), "DestinationUseCases must resolve with both repositories bound")
+        assertNotNull(koin.get<DestinationSearchRepository>(), "platform DestinationSearchRepository must resolve")
+        assertNotNull(koin.get<RouteProvider>(), "platform RouteProvider must resolve")
+        assertSame(
+            koin.get<DestinationSearchRepository>(),
+            koin.get<DestinationSearchRepository>(),
+            "DestinationSearchRepository must be a single binding",
+        )
     }
 
     @Test

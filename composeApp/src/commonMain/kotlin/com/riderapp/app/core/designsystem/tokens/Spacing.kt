@@ -45,6 +45,9 @@ object Size {
     /** Accessibility floor for interactive touch targets (blueprint 01 §4). */
     val TouchTargetMin: Dp = 48.dp
 
+    /** Inline/compact loading indicator diameter (search + route preview rows). */
+    val IndicatorSm: Dp = 20.dp
+
     /** Standard loading indicator diameter. */
     val IndicatorMd: Dp = 48.dp
 

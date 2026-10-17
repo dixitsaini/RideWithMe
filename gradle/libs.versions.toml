@@ -37,6 +37,25 @@ firebaseBom = "34.18.0"
 # materialIconsExtended = "1.12.1"
 # Google Services plugin for Firebase config (applied in androidApp only).
 googleServices = "4.5.0"
+# Google Places SDK for Android (brick 8). Pinned to the version shown in the
+# official setup docs; do not bump without re-verifying the docs and the
+# Kotlin/AGP/compileSdk pins above.
+placesAndroid = "6.0.2"
+# kotlinx-serialization JSON runtime (bricks 8 + 9: Routes API response
+# parsing and the local trip store). Applied to commonMain. Runtime parsing
+# only (Json.parseToJsonElement / buildJsonObject); the serialization
+# compiler plugin is NOT applied to this project.
+# 1.9.0 is built on the Kotlin 2.2 line — safely readable by Kotlin 2.4.21.
+kotlinxSerialization = "1.9.0"
+# Android instrumentation / Compose UI tests (brick 12). The Compose UI test
+# artifacts MUST stay on the same androidx.compose line the shared UI resolves
+# to (ui:1.12.x — checked against :androidApp:debugRuntimeClasspath); mixing a
+# different test-artifact version risks pulling an older compiler-tested
+# runtime into the test APK.
+androidxComposeUi = "1.12.1"
+androidxTestRunner = "1.7.0"
+androidxTestExtJunit = "1.3.0"
+androidxTestEspressoCore = "3.7.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -63,6 +82,24 @@ maps-compose = { module = "com.google.maps.android:maps-compose", version.ref = 
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+# Google Places SDK for Android (brick 8, destination search). Version shown in
+# the official setup instructions (Kotlin) at
+# https://developers.google.com/maps/documentation/places/android-sdk/config.
+places-android = { module = "com.google.android.libraries.places:places", version.ref = "placesAndroid" }
+# kotlinx-serialization JSON runtime (brick 8, Routes API response decoding).
+# androidMain + androidHostTest only — used as a runtime JSON reader
+# (Json.parseToJsonElement); the serialization compiler plugin is NOT applied.
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+# Compose UI testing (brick 12, androidApp instrumentation only): the same
+# androidx.compose line the shared UI resolves to. `ui-test-manifest` is not
+# needed — the tests drive the app's real MainActivity (declared in its own
+# manifest), not a synthetic test activity.
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "androidxComposeUi" }
+# AndroidX instrumentation foundation for createAndroidComposeRule:
+# AndroidJUnitRunner lives in runner, the JUnit4 base classes in ext.junit.
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidxTestEspressoCore" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

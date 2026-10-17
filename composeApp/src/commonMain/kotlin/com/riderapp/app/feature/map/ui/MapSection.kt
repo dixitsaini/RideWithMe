@@ -2,6 +2,7 @@ package com.riderapp.app.feature.map.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -22,11 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.riderapp.app.core.designsystem.components.AppIcons
 import com.riderapp.app.core.designsystem.components.LoadingState
 import com.riderapp.app.core.designsystem.theme.appColorExtras
@@ -40,6 +45,7 @@ import com.riderapp.app.feature.map.MapPolyline
 import com.riderapp.app.feature.map.MapRendererUiState
 import com.riderapp.app.feature.map.MapStyle
 import com.riderapp.app.feature.map.MapUiState
+import com.riderapp.app.feature.map.MapViewport
 import com.riderapp.app.feature.map.RecenterFailure
 import com.riderapp.app.feature.map.RecenterState
 
@@ -59,6 +65,16 @@ object MapTestTags {
 }
 
 /**
+ * Insets the brick 8 planner overlay may cover inside the map box, reported
+ * with the measured viewport so route-fit math keeps the chosen line clear of
+ * the search entry (top) and the origin/destination/route surfaces (bottom).
+ * The values are UI layout facts, not camera policy — the camera maths itself
+ * lives in [com.riderapp.app.feature.map.MapCameraFit].
+ */
+private val ROUTE_FIT_HORIZONTAL_PADDING = 16.dp
+private val ROUTE_FIT_VERTICAL_PADDING = 96.dp
+
+/**
  * Map-first Home surface (brick 3, blueprint 04 §7.2): the renderer occupies
  * the primary area, with an explicit recenter control overlaid bottom-end and
  * a fixed-height status strip below (never covering the map, never hiding
@@ -68,9 +84,22 @@ object MapTestTags {
  * - Only [MapRendererUiState.Ready] composes [PlatformMapRenderer]; setup /
  *   platform-unavailable states show explicit notices — a missing API key or
  *   missing platform renderer is never rendered as a blank or fake map.
+ * - The renderer draws first, the planner overlay last, and the notice
+ *   content is vertically centered: the brick 8 overlay's opaque cards
+ *   otherwise covered a top-aligned notice entirely (brick 11 emulator
+ *   finding), so the honest setup state was invisible on a keyless build.
+ *   While an active search expands the overlay cards, the search card
+ *   surfaces its own honest unavailable reason — no state ever reads as a
+ *   blank or fake map.
  * - Recenter is a real button wired to the tested recenter flow; it exists
  *   only on a Ready renderer. No search, no group/ride markers, no routes,
  *   no ride state — those arrive with real data in later bricks.
+ * - [overlay] composes *inside* the map box (brick 8 destination search /
+ *   route preview), so the overlay never resizes the renderer mid-gesture and
+ *   never receives map pixels it does not own.
+ * - [onViewportChanged] reports the measured renderer box (pixels + the insets
+ *   an overlay may cover) so route preview can fit geometry without this shared
+ *   component ever owning camera math.
  * - Status text is a polite live region; all controls meet the 48dp floor
  *   with content descriptions (blueprint 07 §7.1 accessibility).
  */
@@ -88,15 +117,41 @@ fun MapSection(
     modifier: Modifier = Modifier,
     markers: List<MapMarker> = emptyList(),
     polylines: List<MapPolyline> = emptyList(),
+    overlay: @Composable BoxScope.() -> Unit = {},
+    onViewportChanged: (MapViewport) -> Unit = {},
 ) {
+    val density = LocalDensity.current
+    val horizontalPaddingPx = with(density) { ROUTE_FIT_HORIZONTAL_PADDING.toPx() }.toInt()
+    val verticalPaddingPx = with(density) { ROUTE_FIT_VERTICAL_PADDING.toPx() }.toInt()
     Column(modifier = modifier.testTag(MapTestTags.SECTION)) {
         Box(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .onSizeChanged { size ->
+                        if (size.width > 0 && size.height > 0) {
+                            onViewportChanged(
+                                MapViewport(
+                                    widthPx = size.width,
+                                    heightPx = size.height,
+                                    paddingHorizontalPx = horizontalPaddingPx,
+                                    paddingVerticalPx = verticalPaddingPx,
+                                ),
+                            )
+                        }
+                    },
             contentAlignment = Alignment.Center,
         ) {
+            // Renderer state, then the brick 8 planner overlay last, so the
+            // overlay draws above the renderer (never above the notices):
+            // the notice content is centered, which keeps it visible through
+            // the open area the overlay leaves when the planner is idle
+            // (brick 11 emulator finding: a top-aligned notice was completely
+            // covered by the overlay's opaque search card). While an active
+            // search expands the cards, the search card surfaces its own
+            // honest unavailable reason, so no state ever reads as a fake
+            // or blank map.
             when (val renderer = state.renderer) {
                 MapRendererUiState.CheckingSetup -> {
                     Box(
@@ -156,6 +211,7 @@ fun MapSection(
                     }
                 }
             }
+            overlay()
         }
         RecenterStatusStrip(
             recenter = state.recenter,
@@ -325,7 +381,7 @@ private fun MapNotice(
                 .fillMaxSize()
                 .padding(Spacing.S24)
                 .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(Spacing.S8),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

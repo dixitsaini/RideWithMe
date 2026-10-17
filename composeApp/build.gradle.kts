@@ -74,6 +74,12 @@ kotlin {
             implementation(libs.koin.compose.viewmodel)
             // kotlinx-datetime for multiplatform Instant/Clock (brick 4).
             implementation(libs.kotlinx.datetime)
+            // kotlinx-serialization JSON runtime (bricks 8 + 9). Runtime
+            // parsing only (Json.parseToJsonElement / buildJsonObject) — no
+            // serialization compiler plugin is applied to this project. Lives
+            // in commonMain because the local trip store (brick 9) is common
+            // code that needs it on every target.
+            implementation(libs.kotlinx.serialization.json)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -93,9 +99,16 @@ kotlin {
             // KTX artifacts removed in BoM v34.0.0; use main module artifacts.
             implementation(libs.firebase.auth)
             implementation(libs.firebase.firestore)
+            // Google Places SDK for Android (brick 8): destination autocomplete +
+            // place details. Android-only source set; the SDK types must never
+            // leak into commonMain.
+            implementation(libs.places.android)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
+            // Real JSON parser for the Routes response decoding tests (the
+            // mockable android.jar would otherwise stub out any JVM JSON API).
+            implementation(libs.kotlinx.serialization.json)
         }
         getByName("desktopMain").dependencies {
             implementation(libs.compose.desktop)

@@ -1,5 +1,6 @@
 package com.riderapp.app.feature.map.ui
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.google.android.gms.maps.model.Dash
+import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
@@ -22,6 +25,7 @@ import com.riderapp.app.feature.map.MapCameraMoveReason
 import com.riderapp.app.feature.map.MapCameraPosition
 import com.riderapp.app.feature.map.MapMarker
 import com.riderapp.app.feature.map.MapPolyline
+import com.riderapp.app.feature.map.MapPolylineKind
 import com.riderapp.app.feature.map.MapStyle
 import com.riderapp.app.feature.map.platform.AndroidMapCameraController
 import com.riderapp.app.feature.map.platform.AndroidMapMappers
@@ -123,8 +127,44 @@ actual fun PlatformMapRenderer(
         }
         polylines.forEach { line ->
             key(line.id) {
-                Polyline(points = line.points.map { AndroidMapMappers.toLatLng(it) })
+                when (line.kind) {
+                    // Selected: strongest weight and contrast, solid.
+                    MapPolylineKind.Selected -> {
+                        Polyline(
+                            points = line.points.map { AndroidMapMappers.toLatLng(it) },
+                            color = MaterialTheme.colorScheme.primary,
+                            width = SELECTED_POLYLINE_WIDTH,
+                            pattern = null,
+                        )
+                    }
+
+                    // Alternative: lighter, thinner, dashed, so it reads as a
+                    // distinct choice (colour alone is not enough, blueprint
+                    // 01 §3.C).
+                    MapPolylineKind.Alternative -> {
+                        Polyline(
+                            points = line.points.map { AndroidMapMappers.toLatLng(it) },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ALTERNATIVE_POLYLINE_ALPHA),
+                            width = ALTERNATIVE_POLYLINE_WIDTH,
+                            pattern = listOf(Dash(ALTERNATIVE_DASH_LENGTH), Gap(ALTERNATIVE_GAP_LENGTH)),
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+/** Selected-route line weight, wide enough to read at city zoom. */
+private const val SELECTED_POLYLINE_WIDTH: Float = 12f
+
+/** Alternative-route line weight, deliberately thinner than the selected route. */
+private const val ALTERNATIVE_POLYLINE_WIDTH: Float = 7f
+
+/** Dash pattern for alternatives: [dash, gap, dash, gap, …]. */
+private const val ALTERNATIVE_DASH_LENGTH: Float = 36f
+
+private const val ALTERNATIVE_GAP_LENGTH: Float = 24f
+
+/** Fade so alternatives never compete with the selected route for attention. */
+private const val ALTERNATIVE_POLYLINE_ALPHA: Float = 0.55f

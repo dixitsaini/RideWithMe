@@ -170,6 +170,32 @@ class MapViewModel(
         }
     }
 
+    /**
+     * Applies an externally computed camera position (brick 8 route preview
+     * fits the chosen route's bounds via [com.riderapp.app.feature.map
+     * .MapCameraFit]). Buffered until the renderer is ready, exactly like a
+     * recenter command, so a route chosen before load is never dropped.
+     */
+    fun onCameraMoveRequested(
+        position: MapCameraPosition,
+        animated: Boolean,
+    ) {
+        viewModelScope.launch { moveCamera(position, animated) }
+    }
+
+    /** Test/core twin of [onCameraMoveRequested]. */
+    suspend fun moveCamera(
+        position: MapCameraPosition,
+        animated: Boolean,
+    ) {
+        val controller = cameraController
+        if (controller == null) {
+            pendingCameraMove = position
+        } else {
+            controller.moveTo(position, animated = animated)
+        }
+    }
+
     /** Explicit recenter entry point (button tap). No-op while one is in flight. */
     fun onRecenterClick() {
         viewModelScope.launch { recenter() }

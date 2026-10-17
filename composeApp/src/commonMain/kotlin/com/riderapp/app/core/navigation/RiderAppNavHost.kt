@@ -30,8 +30,11 @@ import com.riderapp.app.feature.groups.ui.GroupDetailsScreen
 import com.riderapp.app.feature.groups.ui.GroupsScreen
 import com.riderapp.app.feature.home.HomeScreen
 import com.riderapp.app.feature.liveLocation.ui.LiveMapScreen
+import com.riderapp.app.feature.navigation.ui.NavigationScreen
 import com.riderapp.app.feature.ride.ui.RideScreen
 import com.riderapp.app.feature.shell.ShellInfoScreen
+import com.riderapp.app.feature.trips.ui.TripDetailScreen
+import com.riderapp.app.feature.trips.ui.TripHistoryScreen
 
 object AppTestTags {
     const val SHELL_TOP_BAR = "shell_top_bar"
@@ -103,6 +106,27 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
         }
     }
 
+    /** Opens active navigation. The route was handed to the session before this call. */
+    fun navigateToNavigation() {
+        navController.navigate(Destination.Navigation.route) {
+            launchSingleTop = true
+        }
+    }
+
+    /** Opens the device-local trip history. */
+    fun navigateToTripHistory() {
+        navController.navigate(Destination.TripHistory.route) {
+            launchSingleTop = true
+        }
+    }
+
+    /** Opens one recorded trip with the history beneath it (Back returns there). */
+    fun navigateToTripDetail(tripId: String) {
+        navController.navigate(tripDetailRoute(tripId)) {
+            launchSingleTop = true
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -154,6 +178,8 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
                 HomeScreen(
                     onOpenShellInfo = { navigateTo(Destination.ShellInfo.route) },
                     onOpenGroups = { navigateTo(Destination.Groups.route) },
+                    onOpenTrips = { navigateToTripHistory() },
+                    onStartNavigation = { navigateToNavigation() },
                 )
             }
             composable(Destination.ShellInfo.route) {
@@ -232,6 +258,27 @@ fun RiderAppNavHost(modifier: Modifier = Modifier) {
                 LiveMapScreen(
                     groupId = groupId,
                     onSignIn = { returnAfterSignIn() },
+                )
+            }
+            composable(Destination.Navigation.route) {
+                NavigationScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Destination.TripHistory.route) {
+                TripHistoryScreen(
+                    onOpenTrip = { tripId -> navigateToTripDetail(tripId) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Destination.TripDetail.route,
+                arguments = listOf(navArgument("tripId") { type = NavType.StringType }),
+            ) { entry ->
+                val tripId = entry.arguments?.read { getString("tripId") }.orEmpty()
+                TripDetailScreen(
+                    tripId = tripId,
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

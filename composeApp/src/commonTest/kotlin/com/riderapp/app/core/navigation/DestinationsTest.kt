@@ -57,4 +57,41 @@ class DestinationsTest {
         // The concrete route is never registered as a destination pattern.
         assertTrue(allDestinations.none { it.route == liveMapRoute("abc123") })
     }
+
+    @Test
+    fun `brick 9 adds navigation and trip destinations`() {
+        assertTrue(allDestinations.any { it.route == "navigation" })
+        assertTrue(allDestinations.any { it.route == "trip-history" })
+        assertTrue(allDestinations.any { it.route == "trip-detail/{tripId}" })
+    }
+
+    @Test
+    fun `trip detail route helper fills the placeholder`() {
+        assertEquals("trip-detail/abc123", tripDetailRoute("abc123"))
+        // The concrete route is never registered as a destination pattern.
+        assertTrue(allDestinations.none { it.route == tripDetailRoute("abc123") })
+    }
+
+    @Test
+    fun `registered destination set matches the current brick`() {
+        // Update this set when a brick adds a real screen destination.
+        val expectedRoutes =
+            setOf(
+                "home",
+                "shell-info",
+                "sign-in",
+                "register",
+                "reset-password",
+                "email-verification",
+                "groups",
+                "create-or-join-group",
+                "group-details/{groupId}",
+                "ride/{groupId}",
+                "live-map/{groupId}",
+                "navigation",
+                "trip-history",
+                "trip-detail/{tripId}",
+            )
+        assertEquals(expectedRoutes, allDestinations.map { it.route }.toSet(), "registered destinations must match the current brick")
+    }
 }

@@ -66,8 +66,14 @@ fun ShellInfoScreen(
             )
             Text(
                 text =
-                    "Development foundation of the Rider App KMP client. " +
-                        "No accounts, maps, or ride features are connected yet.",
+                    "Map-first riding app in early development. Foundation surfaces are in " +
+                        "place — the home map with its explicit setup state, destination " +
+                        "planning with honest unavailable reasons, location onboarding, and " +
+                        "the groups, rides, and device-local trip screens — and every " +
+                        "unconfigured service reports itself instead of crashing. Live " +
+                        "Maps/Places/Routes responses, Firebase-backed sign-in, ride state, " +
+                        "and location sharing still need owner configuration and are not " +
+                        "working in this build.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier =

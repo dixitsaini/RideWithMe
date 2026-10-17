@@ -22,6 +22,32 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />
 
+        <!-- Google Places SDK for Android key (brick 8 / destination search).
+             Separate entry so the owner can scope it to Places SDK for Android;
+             the value is injected from the untracked `secrets.properties` file
+             and is never committed, logged, or printed. -->
+        <meta-data
+            android:name="com.riderapp.places.API_KEY"
+            android:value="${PLACES_API_KEY}" />
+
+        <!-- Google Routes API client key (brick 8 / route preview).
+             This is a CLIENT key used for direct web-service calls and must be
+             restricted to the Android app (package + SHA-1) AND to the Routes
+             API, with the documented X-Android-Package / X-Android-Cert headers
+             sent on every request. It must never be an unrestricted
+             server-side web-service key. Embedding is additionally gated on the
+             owner-set ROUTES_MOBILE_RESTRICTION_VERIFIED flag. -->
+        <meta-data
+            android:name="com.riderapp.routes.API_KEY"
+            android:value="${ROUTES_API_KEY}" />
+
+        <!-- Owner acknowledgement that Routes Android-application restriction
+             enforcement was verified against the endpoint (brick 8). "false"
+             keeps route calculation in an honest "not configured" state. -->
+        <meta-data
+            android:name="com.riderapp.routes.MOBILE_RESTRICTION_VERIFIED"
+            android:value="${ROUTES_MOBILE_RESTRICTION_VERIFIED}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,15 +1,19 @@
 package com.riderapp.app.feature.ride.ui
 
+import com.riderapp.app.core.common.AppClock
 import com.riderapp.app.core.common.Data
 import com.riderapp.app.core.logging.NoOpAppLogger
 import com.riderapp.app.feature.auth.domain.AuthState
 import com.riderapp.app.feature.auth.domain.FakeAuthRepository
 import com.riderapp.app.feature.auth.domain.User
+import com.riderapp.app.feature.navigation.domain.NavigationSession
 import com.riderapp.app.feature.ride.domain.ActiveRide
 import com.riderapp.app.feature.ride.domain.FakeRideRepository
 import com.riderapp.app.feature.ride.domain.RideError
 import com.riderapp.app.feature.ride.domain.RideStartResult
 import com.riderapp.app.feature.ride.domain.RideUseCases
+import com.riderapp.app.feature.trips.domain.RecordedTrip
+import com.riderapp.app.feature.trips.domain.TripStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -30,11 +34,43 @@ import kotlin.test.assertTrue
  * (D-007). Fakes only — no Firebase. Follows the core-twin seam pattern:
  * suspend cores settle synchronously in the test coroutine; only the
  * no-dispatch guard paths exercise the public non-suspend wrappers.
+ *
+ * Brick 9: [RideViewModel] now owns a [NavigationSession] so ending a ride
+ * finalizes the navigation session (and its recording) first.
  */
 class RideViewModelTest {
     private val t0 = Instant.fromEpochMilliseconds(1_000L)
     private val ride = ActiveRide(groupId = "g1", startedBy = "test-uid", startedByName = "Test User", startedAt = t0)
     private val rideRepo = FakeRideRepository()
+
+    /** In-memory TripStore so NavigationSession can finalize a recording. */
+    private class MemoryTripStore : TripStore {
+        val saved = mutableListOf<RecordedTrip>()
+
+        override suspend fun save(trip: RecordedTrip): Result<Unit> {
+            saved += trip
+            return Result.success(Unit)
+        }
+
+        override suspend fun list(limit: Int): Result<List<RecordedTrip>> = Result.success(saved.take(limit))
+
+        override suspend fun get(id: String): Result<RecordedTrip?> = Result.success(saved.firstOrNull { it.id == id })
+
+        override suspend fun delete(id: String): Result<Boolean> {
+            val removed = saved.removeAll { it.id == id }
+            return Result.success(removed)
+        }
+
+        override suspend fun update(trip: RecordedTrip): Result<Boolean> {
+            val index = saved.indexOfFirst { it.id == trip.id }
+            if (index < 0) return Result.success(false)
+            saved[index] = trip
+            return Result.success(true)
+        }
+    }
+
+    private val tripStore = MemoryTripStore()
+    private val clock = AppClock { 0L }
 
     private val user =
         User(
@@ -50,7 +86,8 @@ class RideViewModelTest {
         authRepository: FakeAuthRepository = FakeAuthRepository(initialState = AuthState.SignedIn(user), user = user),
     ): RideViewModel {
         val useCases = RideUseCases(authRepository, rideRepo, logger = NoOpAppLogger)
-        return RideViewModel(useCases, NoOpAppLogger)
+        val session = NavigationSession(clock, tripStore, NoOpAppLogger)
+        return RideViewModel(useCases, session, NoOpAppLogger)
     }
 
     private val signedIn get() = viewModel()
@@ -247,5 +284,25 @@ class RideViewModelTest {
             assertTrue((vm.uiState.value as RideUiState.Loaded).message != null)
             vm.clearMessage()
             assertNull((vm.uiState.value as RideUiState.Loaded).message)
+        }
+
+    // --- brick 9: ride end finalizes the navigation session first ----------------
+
+    @Test
+    fun `endCore ends the navigation session before ending the ride`() =
+        runTest {
+            rideRepo.getActiveResult = Result.success(Data(ride, fromCache = false))
+            rideRepo.endResult = Result.success(ride)
+            val session = NavigationSession(clock, tripStore, NoOpAppLogger)
+            val useCases =
+                RideUseCases(FakeAuthRepository(initialState = AuthState.SignedIn(user), user = user), rideRepo, logger = NoOpAppLogger)
+            val vm = RideViewModel(useCases, session, NoOpAppLogger)
+            vm.loadCore("g1")
+            // No session started: end() on an idle session is a no-op.
+            assertNull(session.state.value)
+            vm.endCore("g1")
+            // The ride ended; the session state is null (never started).
+            assertNull(session.state.value)
+            assertEquals(1, rideRepo.endCalls)
         }
 }

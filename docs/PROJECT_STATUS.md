@@ -1,9 +1,9 @@
 # Project Status
 
-**Status:** Brick 7 (Live Group Map & Real-Time Location Sharing) — build + all test suites verified; **security-rules emulator matrix executed 2026-10-15 (22/22 PASS, live-location cases 17–22 + bricks 5–6 regression); awaiting owner review**  
+**Status:** Brick 10 (Trip Management & Sharing) — build + all test suites verified; **Firestore rules regression re-ran green (22/22, brick 10 touched no rules); awaiting owner review**  
 **Current phase:** P0 — Foundation  
-**Current brick:** Brick 7 — foreground-only live location sharing (Q-007 → D-042), live map screen, locations schema + rules  
-**Last verified:** 2026-10-15 (Firestore security rules emulator matrix **22/22 PASS** via `npm test`; Gradle suite: ktlint, `:androidApp:assembleDebug`, `compileAndroidMain`, desktop compile, Android host tests **324**, desktop tests **266**, iOS klib compile — all green; full report: `docs/VERIFICATION_RESULTS_BRICK7.md`)
+**Current brick:** Brick 10 — trip rename/archive, recorded-path replay on the detail map, local-only trip export (summary + GPX via the OS share sheet, D-045)  
+**Last verified:** 2026-10-17 (Firestore security rules emulator matrix **22/22 PASS** via `npm test`; Gradle suite: ktlint, `:androidApp:assembleDebug`, `compileAndroidMain` + iOS klibs, Android host tests **613**, desktop tests **506** — all green; full report: `docs/VERIFICATION_RESULTS_BRICK10.md`)
 
 ## Verified environment (Brick 1 session)
 - Repository: Git branch `new-changes`, clean tree at `25c3e14` (Brick 0) before Brick 1 edits
@@ -240,6 +240,93 @@ Full report: `docs/VERIFICATION_RESULTS_BRICK7.md`.
 | Firestore security rules (emulator) | `npm test` (→ `firebase emulators:exec --only firestore --project demo-rider-rules-test "node --test firestore-rules-tests/rules.test.js"`) | ✅ **22/22 cases PASS, exit 0** (2026-10-15) — live-location cases 17–22 + full bricks 5–6 regression; three accepted rules limitations documented (D-042 / report §4) |
 | Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
 
+## Brick 8 — what it implements (log D-043)
+- **Overlay, not a new screen:** destination search and route preview render **over the existing Home map**. A regression test (`DestinationsTest`) pins the registered route set, so brick 8 adds **no navigation destination**. Selecting a destination or previewing a route never creates, ends, or modifies a ride (D-007/D-008): the planner `ViewModel` holds no `RideUseCases` dependency and exposes no start/end action.
+- **Domain (commonMain):** `feature/destination/domain` — `normalizeDestinationQuery`/`DestinationQuery.from` (trim + collapse whitespace; 3–120 chars, validated **before** any provider call so a bad query never costs a request), `DestinationSuggestion`/`SelectedDestination` (both `toString`-redacted), `DestinationSearchRepository` + `RouteProvider` contracts, `DestinationUseCases` (privacy-safe logging — lengths/counts/mode/error-class only, never query text, addresses, place ids, or coordinates), `TravelMode`/`RoutePoint`/`RouteOption`/`RoutePreview`/`RouteRequest` (all coordinate- and text-bearing models redact `toString`), sealed `DestinationError`/`RouteError` with `toUserMessage()` as the only UI-visible text.
+- **Android search:** Places SDK **6.0.2** (New Places API) behind a `PlacesGateway` seam (`AndroidPlacesGateway`), with a real session-token lifecycle — one token spans the typing phase, concluded by `resolve()` (place details) or abandoned by `endSession()`. SDK status codes are classified at the adapter so vendor constants never reach shared logic; `CancellationException` propagates untouched.
+- **Android routing:** Google Routes `computeRoutes` behind a `RoutesTransport` seam (`HttpUrlConnectionRoutesTransport` + `RoutesWire`), requesting only `routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline`. `TravelMode.Walking` → **`WALK`**; alternatives requested via `computeAlternativeRoutes: true`. Errors map from the documented `error.status` enum first, HTTP status as fallback; the provider's `message` is never surfaced (it may echo addresses).
+- **Shared polyline codec + camera fit:** `PolylineCodec` (commonMain) decodes the provider-neutral encoded-polyline format with no partial results, coordinate validation at the `GeoPoint` boundary, a point budget, and **static payload-free failure messages** (D-019). `MapCameraFit.positionFor(points, viewport)` (commonMain) fits a route in Web-Mercator world units with antimeridian wrap detection and a zoom floor/ceiling; `MapSection` measures its own box and reports a `MapViewport`, so **no second camera authority was added** — the result is applied through the existing `MapCameraController.moveTo`.
+- **Origin + preview UI:** `DestinationPlannerViewModel`/`DestinationPlannerOverlay` (commonMain) — search entry pinned top, origin/travel-mode/route cards bottom. Origin is acquired **only** inside an explicit "Use my location" action (services check → permission education → prompt → `currentFix()`, last-known fallback always labelled `LastKnown`) — never on screen open, never continuous. Selected vs. alternative polylines differ by colour **and** width **and** dash pattern (blueprint 01 §3.C — never colour alone).
+- **Credential posture (D-043):** a present Routes key alone does **not** enable routing. The provider also requires the owner-set `ROUTES_MOBILE_RESTRICTION_VERIFIED=true` (set only after confirming in Google Cloud, against a real request, that Google rejects the wrong `X-Android-Package`/`X-Android-Cert`); until then it **refuses to send the key at all**, and the UI shows an explicit setup message rather than drawing a fabricated line.
+- **Navigation/DI:** **no new destination**; one `destinationModule(logger)` added to all three Koin containers (`DestinationPlannerViewModel` + `DestinationUseCases`); desktop/iOS bind `UnavailableDestinationSearchRepository`/`UnavailableRouteProvider`/`UnavailableDestinationPlatformSupport`. New dependency: **Places SDK for Android 6.0.2** (`libs.places.android`); `kotlinx-serialization-json` added for the Routes payload.
+- **Tests:** +47 shared (`PolylineCodecTest` 9, `MapCameraFitTest` 10, `DestinationPlannerViewModelTest` 25, `AppModulesTest` +3, `DestinationsTest` +1), +28 androidHost (`RoutesWireTest` 22, `RoutesApiConfigTest` 7, `GooglePlacesDestinationSearchTest` 16).
+
+## Verification evidence (Brick 8, 2026-10-16, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK8.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Desktop compile | `./gradlew :composeApp:compileKotlinDesktop` | ✅ `BUILD SUCCESSFUL` |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest --rerun-tasks` | ✅ **412 tests, 0 failures** (brick 7 baseline 324 → +88) |
+| Desktop tests | `./gradlew :composeApp:desktopTest --rerun-tasks` | ✅ **313 tests, 0 failures** (brick 7 baseline 266 → +47) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `npm test` | ✅ **22/22 cases PASS, exit 0** — pure regression; brick 8 touched no rules |
+| Live Google Places / Routes API | — | ⚠️ **Not run by design:** no key on the agent machine, and `ROUTES_MOBILE_RESTRICTION_VERIFIED` is unset, so the provider sends nothing (D-043) |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+
+
+## Brick 9 — what it implements (log D-044)
+- **Domain separation (blueprint 04 / D-044):** a navigation session is NOT an active ride and NOT a recorded trip. Opening the map, the destination planner, a route preview, or the trip history creates none of the three. Only an explicit Start Navigation creates a session; only an explicit End (or a confirmed arrival) finalizes a trip; cancel discards the recording and leaves any active ride untouched (cancel navigation ≠ end ride). Ending a ride (`RideViewModel.endCore`) finalizes the navigation session first.
+- **Navigation domain (`feature/navigation/domain`):** `NavigationSession` (process-wide Koin singleton; one collector = the navigation ViewModel's `viewModelScope`), pure `RouteProgressTracker` (projection, ±24-segment windowed search with 150 m full-search fallback, off-route hysteresis enter 60 m / exit 30 m, arrival radius 25 m, discontinuity threshold 200 m, WGS-84 mean-radius haversine at 6,371,008.8 m, honest linear-fraction ETA from the provider's own duration — null when the provider returned no duration, never invented from a made-up speed), and the provider-independent session models (`NavigationPhase`, `NavigationGuidance`, `TripProgress`, `NavigationBlocker`, `NavigationError` with `toUserMessage()`).
+- **Trips domain (`feature/trips/domain`):** pure `TripRecorder` (pause-aware elapsed time excluding paused intervals; discontinuity drop; out-of-order rejection; single-use `finish`), `TripIds` (epoch-millis + per-millis counter, no UUID, never encodes content), `TripUseCases`, and the local-only `TripStore` contract (`MAX_TRIPS = 100` retention dropping oldest).
+- **Trips data (`feature/trips/data`):** manual `TripJsonCodec` (kotlinx-serialization **runtime** only — compiler plugin still unapplied; moved to commonMain so every target compiles; schema v=1; static payload-free failure messages) + `JsonTripStore` (mutex-serialized, newest-first list envelope `{"trips":[...]}`, duplicate-id rejected, corrupt read fails whole list never a fabricated empty, write failure surfaces as `StorageFailure`). `LocalTripStorage` seam + `UnavailableLocalTripStorage`. Android `AndroidLocalTripStorage` (filesDir/trips.json with durability read-back check); desktop/iOS bind `UnavailableLocalTripStorage` with honest write failures. **Nothing is ever uploaded to Firestore** (no new rules/schemas).
+- **Navigation UI (`feature/navigation/ui`):** `NavigationViewModel` (suspend-core test seam; owns the foreground fix-stream collection exactly like the live-map session — foreground-only per D-042; `onStartNavigation` is the only session-creating action), `NavigationScreen` (Idle/Active/Cancelled/Ended/Failed + guidance/trip cards, off-route banner, arrived card, blocker recovery, confirmation dialogs).
+- **Trips UI (`feature/trips/ui`):** `TripHistoryViewModel`/`TripDetailViewModel` + `TripHistoryScreen`/`TripDetailScreen` (Loading/Empty/Error/Loaded; NotFound for a missing id; path **not** rendered on a map — honest gap).
+- **Destination domain extension:** `RouteOption.steps: List<RouteStep>` with `RouteManeuver` (17 values; `Unknown` never guessed). `RoutesWire` permanently extended its field mask (adds `routes.legs.steps.*` in the **same calculation** as the preview — the navigated route is byte-for-byte the previewed route, never a second request that could diverge) and parses steps/legs with static failure messages; a step with undecodable polyline is skipped (its original index is preserved for the surviving step).
+- **Wiring:** `Destination.Navigation`/`TripHistory`/`TripDetail` destinations + NavHost routes (regression-pinned 14-route set); "Start Navigation" button in the route-preview card; "Trips" button on Home; `navigationModule`/`tripsModule` in all three Koin containers; Android/desktop/iOS `LocalTripStorage` bindings.
+- **Honest gaps (documented, not deferred-to-nowhere):** local-only storage on desktop/iOS; no re-routing (off-route is surfaced as guidance; a genuine re-route requires a new explicit action); no fabricated steps/maneuvers/ETAs (a route without steps navigates with distance-only guidance); trip path not rendered on a map in the detail screen; foreground-only GPS (D-042); route key gate (D-043) unchanged.
+- **Tests:** +127 shared (`RouteProgressTest` 24, `TripRecorderTest` 16, `TripIdsTest` 4, `TripJsonCodecTest` 15, `JsonTripStoreTest` 15, `NavigationSessionTest` 24, `NavigationViewModelTest` 12, `TripViewModelsTest` 8, `RideViewModelTest` +1, `AppModulesTest` +3, `DestinationsTest` +3); +5 androidHost (`RoutesWireTest` step-parsing tests, field-mask test updated).
+
+## Verification evidence (Brick 9, 2026-10-16, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK9.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Desktop compile | `./gradlew :composeApp:compileKotlinDesktop` | ✅ `BUILD SUCCESSFUL` |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest --rerun-tasks` | ✅ **556 tests, 0 failures** (brick 8 baseline 412 → +144) |
+| Desktop tests | `./gradlew :composeApp:desktopTest --rerun-tasks` | ✅ **452 tests, 0 failures** (brick 8 baseline 313 → +139) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `npm test` | ✅ **22/22 cases PASS, exit 0** — pure regression; brick 9 touched no rules |
+| Live Google Places / Routes API | — | ⚠️ **Not run by design:** unchanged from brick 8 (D-043 route-key gate) |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+
+## Brick 10 — what it implements (log D-045)
+
+- **Trip rename + archive (owner decision: user-managed, never auto-anything):** `RecordedTrip` gains `displayName: String?` (≤50 chars, validated by `TripNameRules`; written only by an explicit rename action) and `archived: Boolean` (a user-controlled display filter — **archive is not deletion**; the trip keeps its samples until an explicit delete). The store contract gains `update(trip): Result<Boolean>`: replace-by-id that preserves the list's order/position, can never resurrect a dropped entry or expand the list, and reports `false` for an unknown id (honest not-found notice, not an error). Rename/archive use cases propagate storage failures typed (never converted into a fake "`false`"). The brick-9 detail-screen delete stub is now wired honestly: delete succeeds → close the screen; typed failure → stay with a notice.
+- **Codec compatibility (schema stays `v=1`, no migration):** `displayName`/`archived` are additive and tolerated in both directions — old builds ignore the new keys; a build with brick 10 reading an old payload gets `displayName=null`, `archived=false`; a blank `displayName` in the file decodes to null (never blank — normalized at decode). `JsonTripStore.update` keeps the mutex + durability model and maps write failures to `StorageFailure` (corrupt store fails typed, never silently).
+- **Replay on the detail map:** `TripReplaySelector.decide` (pure, unit-tested) applies the brick-8 `MapCameraFit.positionFor` **once per screen entry** through `MapViewModel`'s existing camera buffering with `animated=false` — **no second camera authority**; after the fit the rider owns the camera (manual control wins), and panning never re-fires the replay. The path draws as the only polyline (kind `Selected`) with "Recorded start"/"Recorded end" markers; an **empty path draws nothing and moves no camera** (honest statement in the UI instead). The drawn line is exactly the recorded samples — nothing is interpolated or smoothed.
+- **Local-only export (owner decision: no backend in this brick):** `TripExporter` builds two vetted formats — a **plain-text summary (THE privacy default: metadata only, coordinates never appear, planned values only when genuinely known, and a privacy note embedded in the body itself)** and a **GPX 1.1 track (explicit opt-in: the real recorded path with fix timestamps and accuracy as `<extensions><accuracyMeters xmlns="urn:riderapp:trips:1">`; xsd-safe 7-digit fixed decimal rendering — no scientific notation; escaped titles; an empty path is an honest empty track)**. The share dialog shows summary pre-selected, the GPX radio disabled with an honest "— no recorded points" suffix when the path is empty, and an up-front statement that a receiver can keep a copy that **cannot be revoked remotely**.
+- **Platform handoff (thin glue + honest outcomes):** Android `AndroidTripShareHandoff` — summary sends via `EXTRA_TEXT`; GPX writes to `cacheDir/exports/` and shares through a FileProvider URI (`com.riderapp.app.shared.trips.fileprovider`, `exported=false`, manifest-declared `<cache-path name="trip_exports" path="exports/">`, one-shot read grant + `ACTION_SEND` chooser). The launch outcome is honest: `Opened` only when a chooser actually launched, `Unavailable(reason)` with a static, payload-free message otherwise; `CancellationException` rethrown. Desktop/iOS bind `UnavailableTripShareHandoff` with per-platform reason constants (same pattern as bricks 2–7). A pure `AndroidTripShareSpec` (host-testable) decides mime/subject/extras — the android.* glue stays device-step covered.
+- **Privacy (D-015/D-019 extended):** `TripExportContent` and `AndroidTripShareSpec` override `toString()` to report format/mime/lengths only — a GPX body is a raw GPS trace and never reaches a log; the share subject is a content-free constant ("Rider App trip"); notices and error messages are static; no place names/coordinates ever pass the logger.
+- **Tests:** `TripExporterTest` 13, `TripUseCasesTest` 11 (new), `TripViewModelsTest` +16, `TripReplaySelectorTest` 5 (new), `TripNameRulesTest` (new), `TripJsonCodecTest` +4 (tolerance + redaction), `JsonTripStoreTest` +5 (update contract), `AndroidTripShareSpecTest` 3 (android host, new), `AppModulesTest` +2 (handoff resolution + detail-VM construction); totals desktop **506/506** (452 → +54) and Android host **613/613** (556 → +57). Updated fakes (`TripStore.update` override) in `RideViewModelTest`/`NavigationViewModelTest`/`NavigationSessionTest` — no existing test weakened.
+
+## Verification evidence (Brick 10, 2026-10-17, macOS, Gradle 9.8.1, JDK 26, Android SDK 37, AGP 9.4.1)
+
+Full report: `docs/VERIFICATION_RESULTS_BRICK10.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `./gradlew ktlintFormat` then `./gradlew ktlintCheck` | ✅ `BUILD SUCCESSFUL` |
+| Android debug assembly | `./gradlew :androidApp:assembleDebug` | ✅ `BUILD SUCCESSFUL` |
+| Android KMP compile | `./gradlew :composeApp:compileAndroidMain` | ✅ `BUILD SUCCESSFUL` |
+| Desktop compile | `./gradlew :composeApp:compileKotlinDesktop` | ✅ `BUILD SUCCESSFUL` |
+| Android host tests | `./gradlew :composeApp:testAndroidHostTest` | ✅ **613 tests, 0 failures** (brick 9 baseline 556 → +57) |
+| Desktop tests | `./gradlew :composeApp:desktopTest` | ✅ **506 tests, 0 failures** (brick 9 baseline 452 → +54) |
+| iOS klib compile | `./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` | ✅ `BUILD SUCCESSFUL` |
+| Firestore security rules (emulator) | `npm test` | ✅ **22/22 cases PASS, exit 0** — pure regression; brick 10 touched no rules |
+| Live Google Places / Routes API | — | ⚠️ **Not run by design:** unchanged from brick 8 (D-043 route-key gate) |
+| Live Firebase (Scenario B) / iOS run | — | ⚠️ Unchanged: needs owner `google-services.json` / Xcode |
+| OS share sheet on a device | — | ⚠️ Owner device steps below (the actual chooser launch cannot run in the Gradle test JVM) |
+
+
 ## Reused from Brick 0/1 (unchanged behavior)
 - `App.kt` root + `LocalAppLogger`; `Main.kt`/`MainViewController` entry points; `MainActivity` (edge-to-edge, now in `:androidApp`)
 - Navigation structure (`Destination`, NavHost wiring, testTag hooks), Home + ShellInfo flows, `AppError`, `AppLogger`/`LogSanitizer`; iOS framework wiring in `iosApp` (unchanged task/paths)
@@ -306,6 +393,15 @@ Full report: `docs/VERIFICATION_RESULTS_BRICK7.md`.
 - [ ] Brick 7: Scenario B live publish/read (needs owner `google-services.json`)
 - [ ] Brick 7: device acceptance with the real fused stream (manual steps below)
 - [ ] Brick 7: iOS runtime (no Xcode)
+- [x] Brick 10: trip rename/archive domain (`TripNameRules`, `TripUseCases.renameTrip/setTripArchived`, `TripStore.update` contract, additive codec without a version bump)
+- [x] Brick 10: archived-trips filter (hidden by default, rider-controlled), rename/archive/delete notices, detail delete wired honestly
+- [x] Brick 10: recorded-path replay on the detail map via the existing camera authority (apply-once, honest empty-path state)
+- [x] Brick 10: local export layer (`TripExporter` summary + GPX, privacy defaults enforced and tested)
+- [x] Brick 10: share handoff — Android real, desktop/iOS honest `Unavailable` bindings, FileProvider + manifest declared, no backend/Firestore touched
+- [x] Brick 10: tests — 506 desktop / 613 Android host, 0 failures; ktlint green; iOS klibs compile; D-015 privacy audit (export bodies never logged)
+- [x] Brick 10: Firestore rules emulator regression — 22/22 PASS (unchanged rules)
+- [ ] Brick 10: device acceptance of the share sheet (manual steps below)
+- [ ] Brick 10: iOS runtime (no Xcode)
 
 ## In progress
 - None (stopped at brick boundary per workflow)
@@ -453,5 +549,76 @@ Full report: `docs/VERIFICATION_RESULTS_BRICK7.md`.
 70. **Standard checks:** rotation, Back (never crashes; leaving the screen does not by itself stop or start sharing — only backgrounding/stop/end do), TalkBack labels (consent buttons, Start/Stop sharing, member rows announce freshness), dark mode (map night style + labels), large font — nothing clipped.
 71. **Desktop:** `./gradlew :composeApp:run` → live map shows the honest desktop-unavailable reason (no fake pins, consent dialog never appears). **iOS** (when Xcode exists): expected same honest pattern — unvalidated.
 
+## Manual device acceptance steps (Brick 8 — destination search + route preview; owner to run, needs a Places + Routes key)
+72. **Prerequisite:** signed in, a configured Maps key (brick 3), plus a **Places** key and a **Routes** key in `secrets.properties` (see `secrets.properties.example`); reinstall (`./gradlew :androidApp:installDebug`).
+73. **Verify the honest fallback first:** with the Routes key absent *or* `ROUTES_MOBILE_RESTRICTION_VERIFIED` unset, search may still return suggestions but route preview must show the explicit setup message — **never a fabricated line on the map** (this is the D-043 security posture, so it must fail closed).
+74. Home map → search affordance → type ≥3 characters → real autocomplete suggestions appear after the 300 ms debounce; typing quickly must not show a stale older result over a newer one.
+75. Select a suggestion → it resolves to real coordinates, the search surface hides, and the camera fits the point.
+76. Choose **Use my location** → education card first (no system prompt on open) → system prompt → origin set and labelled honestly; deny → honest blocked state; deny-forever → blocked state with settings recovery; device location off → services-disabled state. **No permission prompt may appear merely by opening the map or the search overlay.**
+77. With an origin and a destination, a real route draws on the map; the camera fits the whole line inside the padded viewport (search card top, preview card bottom). Switch travel mode → a genuinely different route is requested and drawn; the same mode must not re-request.
+78. If the provider returns alternatives, selecting one swaps the drawn line; the alternative must read as distinct (thinner + dashed), not merely a different hue.
+79. **Ride invariant:** throughout, no ride is started or ended (brick 6 state untouched) and no location-sharing session begins (brick 7). Back/close from the overlay dismisses it without ending anything.
+80. **Privacy/logcat:** `adb logcat -d | grep -i riderapp` → no query text, no addresses, no place ids, no coordinates, no route geometry, no API key anywhere in app lines.
+81. **Standard checks:** rotation, TalkBack labels/focus (search field, suggestions, Use my location, travel-mode choices, route options, retry), dark mode (map night style + overlay contrast), large font — nothing clipped.
+82. **Desktop:** `./gradlew :composeApp:run` → search/route surfaces show the honest desktop-unavailable reason (no fake data). **iOS** (when Xcode exists): expected same pattern — unvalidated.
+
+## Manual device acceptance steps (Brick 9 — active navigation + trip recording; owner to run, needs the brick-8 Places + Routes key)
+83. **Prerequisite:** signed in, a configured Maps key (brick 3), Places + Routes keys in `secrets.properties` **and** `ROUTES_MOBILE_RESTRICTION_VERIFIED=true` (D-043 — until then the provider refuses to send the key and route preview shows the explicit setup message, never a fabricated line); reinstall (`./gradlew :androidApp:installDebug`).
+84. **Verify the session never starts implicitly:** open the map, open the search overlay, select a destination, load a route preview, and open the trip history — none of these must start a navigation session or create a trip (D-007). Only tapping **Start Navigation** on the route-preview card may do so, exactly once.
+85. With a real preview showing, tap **Start Navigation** → navigation screen opens in the **Preparing** state with a "Waiting for fix" blocker (no fabricated distance/ETA yet). Foreground permission/services prompts appear only if the platform requires them (exactly like the live-map session, D-042) — never merely by opening the screen.
+86. First accepted fix → the session moves to **Navigating**: real guidance appears (current step text when the provider returned steps; remaining distance from the real projection; ETA labelled as an estimate derived from the provider's duration, or "—" when the provider returned no duration — never a fabricated number). Trip counters (distance/time/samples) update from genuinely accepted samples only.
+87. **Pause** → phase becomes Paused; the trip counters freeze (paused time is excluded); fixes still track progress but are **not** recorded. **Resume** → Navigating; counters advance again from where they left off.
+88. Drive/walk along the route: the guidance should follow the real projection. If you deliberately leave the route, an **off-route** banner appears (hysteresis: enters past 60 m, clears only below 30 m). The session never silently re-routes — a genuine re-route requires picking a new route explicitly. Rejoining the route clears the banner.
+89. Approach the destination (within ~25 m along the route): the session shows **Arrived**. The trip is **not** finalized until you confirm **End**.
+90. Tap **End** → confirmation → **Ended** card shows the finalized trip (distance, duration, outcome Completed). The trip now appears in the trip history (Home → **Trips**). Opening the trip history never creates or modifies a trip.
+91. **Cancel path:** start a new navigation, record a few seconds, then tap **Cancel** → confirmation → **Cancelled** card. The trip is **discarded** — it must **not** appear in the trip history. An active ride (brick 6) is left untouched (cancel navigation ≠ end ride).
+92. **Ride interplay:** with both an active ride and a live navigation session, tap **End ride** on the ride screen → the navigation session is finalized first (trip saved as Completed if anything was recorded), then the ride ends. Back/close from the navigation screen alone never ends the ride and never silently ends the session as completed (leaving the screen stops collection; a later reopen re-attaches; a stream that ends without a user action finalizes as **Interrupted**, never as Completed).
+93. **Trip history:** Home → **Trips** → real saved trips listed newest-first; empty history shows the honest empty state (not an error). Tap a trip → detail (origin/destination names, mode, outcome, distance, duration, planned vs recorded, sample count, accuracy note). A missing id shows **NotFound** — never a fabricated trip. Delete removes the trip and refreshes the list.
+94. **Desktop/iOS honesty:** `./gradlew :composeApp:run` (desktop) → navigation/trip surfaces show the honest unavailable reason (no fake guidance, no fake trips; writes fail honestly). **iOS** (when Xcode exists): expected same pattern — unvalidated.
+95. **Privacy/logcat:** `adb logcat -d | grep -i riderapp` → **no coordinates, no place names, no sample traces, no route geometry, no tokens** anywhere in app lines. Trip ids and counts may appear; raw samples and addresses must not.
+96. **Standard checks:** rotation, Back (never crashes; Back from navigation never silently ends anything), TalkBack labels/focus (Start Navigation, Pause, Resume, End, End confirm, Cancel, Cancel confirm, Trip rows, trip detail fields), dark mode, large font — nothing clipped.
+
+## Manual device acceptance steps (Brick 10 — trip management & sharing; owner to run; no backend config needed)
+97. **Prerequisite:** at least one recorded trip from brick 9 (acceptance steps 90/92). Reinstall (`./gradlew :androidApp:installDebug`).
+98. **Archive filter:** Trips list → archived trips are **hidden by default** while the underlying count stays visible ("Archived (n)") → the filter button shows them only when the rider explicitly toggles it. Toggling the filter never creates, deletes, or writes anything.
+99. **Rename:** trip row → **Rename** → dialog validates inline: >50 chars rejected, blank rejected, trimmed whitespace accepted → confirm → list reloads with "Trip renamed." notice and the new display name as the headline. Rename never changes outcomes/metrics/distance or the trip's position in the list.
+100. **Archive/unarchive:** row **Archive** → "Trip archived." → hidden by default (appears under the filter, labelled); **Unarchive** → "Trip unarchived." → visible again. Archive must never delete — reopen the trip after archiving and verify all data still there.
+101. **Detail replay:** open a trip that has recorded points → the detail map draws the recorded path as one highlighted line with "Recorded start"/"Recorded end" markers, and the camera fits the path once. After that single fit, **pan/zoom the map freely — the camera must never yank back or re-fit on its own or on rotation**. A trip with no recorded points must show an honest "No recorded points" statement, draw no line, and never move the camera.
+102. **Share default (privacy):** detail → **Share** → dialog: summary pre-selected ("Summary — places & times only; no location path"), a GPX option, and the explicit non-revocable notice. Confirm with summary → the OS share sheet opens with plain text; inspect what you receive: **no coordinates anywhere** — only names, mode, outcome, distance/duration, counts, timestamps, and the privacy line.
+103. **GPX opt-in:** select the GPX option → share sheet with a real `.gpx` file (or file attachment via the receiving app). Open it (Any text app / Maps import): must contain the actual recorded points (`<trkpt>`), `<time>` timestamps, accuracy extensions, valid XML — and it must be single-file local; no upload, no link, no backend ping. The GPX option must be **disabled with "— no recorded points"** on a pathless trip.
+104. **TalkBack/labels:** Rename / Archive-unarchive / Delete / Share / filter buttons all have spoken labels; the share dialog options are a radio group ("Summary selected — places & times only, no location path"); notices announce politely.
+105. **Privacy/logcat:** `adb logcat -d | grep -i riderapp` → **no trip bodies, no coordinates, no place names, no GPX content** in any app line (file names, counts, error class names only). On desktop (`./gradlew :composeApp:run` → Trips), rename/archive/share show the honest unavailable/not-supported reasons — no export is faked. Unchanged: storage is Android-local files only.
+
+## Brick 11 — what it implements (log D-046)
+Verification-only slice over the integrated bricks 4–10: the app was driven end-to-end on a real headless emulator (`emulator-5574`, Android 17, `com.riderapp.dev`) in the **keyless baseline** (no `secrets.properties`, no `androidApp/google-services.json`). Defects found on the device were fixed exactly as demonstrated, each with a pinned regression test:
+
+1. **Keyless launch crash** — `Places.createClient` resolved eagerly at Koin graph time in `InitKoin.android.kt`; now behind a configured-key decision that binds the honest `UnavailableDestinationSearchRepository` (`PLACES_SEARCH_UNAVAILABLE_REASON`) when unconfigured. Regression: `AndroidDestinationSearchBindingTest` (4).
+2. **Map setup notice invisible on device (brick-8 regression)** — the `SetupRequired` notice composes correctly but sat top-aligned **behind** the brick-8 planner overlay's opaque cards; fixed in `MapSection.kt` by vertically centering the notice so it shows through the overlay's idle gap (an above-overlay placement was tried and rejected — it collides with the active search card + IME). Device-verified; no automated UI-screen test exists yet (documented gap).
+3. **Keyless Groups/sign-in crash** — `Firebase*` repository chains resolved `FirebaseAuth` eagerly → `IllegalStateException: Default FirebaseApp is not initialized`. Fixed with `firebaseConfigured` + a generic `firebaseDependent` decision binding `Unavailable*Repository` impls with payload-free `FIREBASE_*_UNAVAILABLE_REASON` constants to all six Firebase-touching repositories. Regression: `AndroidFirebaseBindingTest` (5).
+4. Sign-in attempt with Firebase unconfigured now shows the honest "Authentication is not configured" banner (verified on device), form intact, no crash.
+
+**Full fresh device evidence + privacy audit:** see `docs/VERIFICATION_RESULTS_BRICK11.md` (acceptance matrix, per-defect root causes, logcat audit — 0 FATAL, no coordinates/place names/keys/tokens in app lines).
+
+## Verification evidence (Brick 11, 2026-10-17, same machine/JDK 17 + headless emulator)
+- `./gradlew --rerun-tasks :composeApp:ktlintCheck :composeApp:testAndroidHostTest :composeApp:desktopTest :composeApp:compileAndroidMain :androidApp:assembleDebug :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64` → BUILD SUCCESSFUL: Android host **622/622** (613 → +9 binding regressions), desktop **506/506**, both iOS klibs compiled.
+- `npm test` → **22/22** Firestore rules cases (no rules changed).
+- Device walk (keyless): launch → map notice visible → location permission → grant → fix (5 m, fused, no coordinates) → origin set → search honest reason → Groups signed-out → sign-in form + honest unconfigured failure → Trips empty state → About → dark mode → 0 crashes.
+- Owner decision requested: About-screen copy refresh (brick-0 wording predates bricks 5–10).
+
+## Brick 12 — what it implements (log D-047)
+Tooling + polish slice over the brick-11 device findings:
+
+1. **Smallest sustainable Compose UI test convention** for the application module: instrumentation Compose tests in `androidApp/src/androidTest/kotlin` (under AGP 9 the `androidInstrumentedTest` directory is `NO-SOURCE`), `createAndroidComposeRule<MainActivity>()` + `AndroidJUnitRunner`, driving the **real** app (no synthetic test activity, no `ui-test-manifest`). Keyless baseline determinism (no `secrets.properties`, no `google-services.json`) and a test-only pre-trip clearing of `filesDir/trips.json`. `ui-test-junit4` pinned to the CMP 1.12.1 line; explicit `espresso-core 3.7.0` override because the transitive 3.5.0 crashes on current emulators (`InputManager.getInstance` hidden-API removal).
+2. **Ten keyless startup/navigation scenarios automated** (`MapSetupNoticeTest` 3, `KeylessSearchTest` 2, `KeylessScreensTest` 4, `MapNoticeThemeTest` 1): honest boot state (notice title/body + Home tags), the brick-11 occlusion contract pinned geometry-level (notice text never overlapped by the opaque planner cards at idle — now also a regression for brick-11 defect 2), Groups signed-out state without Firebase, typed search honest reason + stays usable, closing the search returns the notice + creates no trip, About reports the fresh status (obsolete wording pinned absent), Trips real empty state, sign-in honest typed failure (banner text exact + form intact), light/dark flip keeps the notice readable and unobscured, system Back returns to Home. All 10 green (`:androidApp:connectedDebugAndroidTest` → 10/10, ~30 s).
+3. **About screen copy fixed** (`ShellInfoScreen.kt`) — the brick-0 wording ("No accounts, maps, or ride features are connected yet.") replaced with wording naming the shipped surfaces and the owner-pending configuration; owner decision from brick 11.
+4. **New planner card tags** (`DestinationTestTags.SEARCH_CARD`/`ORIGIN_CARD` via an optional `PlannerCard` tag parameter) so the occlusion contract can be asserted structurally instead of by pixel guesswork.
+5. **Documented behaviour refinement:** the occlusion contract describes the idle window — with the IME open the window compresses and cards may legitimately overlap the notice (verified transiently); the contract re-applies after keyboard dismissal, which the closing-search test does before asserting.
+
+## Verification evidence (Brick 12, 2026-10-17, same machine/JDK 17 + emulator-5574)
+- `:androidApp:assembleDebugAndroidTest` → test APK compiles (after fixing `assertDoesNotExist`/`fetchSemanticsNode`/`waitUntil`/`onAllNodes` being rule/member functions — no relevant imports needed).
+- Initial full run was 10/10 instrumentation **failures** (`NoSuchMethodException InputManager.getInstance`) → espresso-core override fix; 5/10 after import/scroll fixes → all fixed; final full `:androidApp:connectedDebugAndroidTest` → **BUILD SUCCESSFUL, 10/10**.
+- Debugged via assertion-context rects: post-Close noticed the card had shrunk but the IME still compressed the window (transient overlap) → IME dismissed in-test per the real user path; `assertTextContains` needs `substring = true` (default is exact item equality) for the prefix check; below-the-fold Home buttons (Trips/About) need `performScrollToNode(hasTestTag(...))` on `hasScrollAction()` before clicking.
+- Full fresh suite (unchanged numbers): Android host **622/622**, desktop **506/506**, ktlint green, `:androidApp:assembleDebug`, `compileAndroidMain`, both iOS klibs, Firestore rules **22/22**.
+
 ## Next proposed brick
-Brick 8 — trip management/sharing or the next approved blueprint slice (blueprint 04: navigation + trip recording builds on the active ride; communication/safety need their own decisions). Prerequisites for review: owner approval of Brick 7; live-location rules are emulator-verified (`docs/VERIFICATION_RESULTS_BRICK7.md` §4 — 22/22 PASS, `npm test`); Scenario B config still needed for live publish/read and device acceptance. Background execution (Q-007 remainder) stays an open owner decision — no brick proceeds on it implicitly. **Awaiting owner approval.**
+Brick 12 is delivered and awaiting owner review. The keyless UI surface is now regression-pinned at Compose level (10 instrumentation tests) on top of the device-proven honesty of bricks 8–11; **live flows still wait on owner config**: `secrets.properties` (Maps/Places/Routes keys + `ROUTES_MOBILE_RESTRICTION_VERIFIED` per D-043) then `androidApp/google-services.json` — after which the per-brick device matrices (steps 46–105) become runnable. Remaining slice candidates: chat/communication (XMPP/MongooseIM per D-005) or safety (SOS) as standalone product decisions. Background execution (Q-007 remainder) stays an open owner decision — no brick proceeds on it implicitly. **Awaiting owner approval.**

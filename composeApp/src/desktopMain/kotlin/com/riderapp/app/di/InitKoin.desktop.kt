@@ -7,6 +7,12 @@ import com.riderapp.app.feature.auth.data.UnavailableAuthRepository
 import com.riderapp.app.feature.auth.data.UnavailableUserProfileRepository
 import com.riderapp.app.feature.auth.domain.AuthRepository
 import com.riderapp.app.feature.auth.domain.UserProfileRepository
+import com.riderapp.app.feature.destination.DestinationPlatformSupport
+import com.riderapp.app.feature.destination.UnavailableDestinationPlatformSupport
+import com.riderapp.app.feature.destination.data.UnavailableDestinationSearchRepository
+import com.riderapp.app.feature.destination.data.UnavailableRouteProvider
+import com.riderapp.app.feature.destination.domain.DestinationSearchRepository
+import com.riderapp.app.feature.destination.domain.RouteProvider
 import com.riderapp.app.feature.groups.data.UnavailableGroupRepository
 import com.riderapp.app.feature.groups.data.UnavailableInvitationRepository
 import com.riderapp.app.feature.groups.domain.GroupRepository
@@ -23,6 +29,10 @@ import com.riderapp.app.feature.map.MapPlatformSupport
 import com.riderapp.app.feature.map.UnavailableMapPlatformSupport
 import com.riderapp.app.feature.ride.data.UnavailableRideRepository
 import com.riderapp.app.feature.ride.domain.RideRepository
+import com.riderapp.app.feature.trips.data.LocalTripStorage
+import com.riderapp.app.feature.trips.data.UnavailableLocalTripStorage
+import com.riderapp.app.feature.trips.export.TripShareHandoff
+import com.riderapp.app.feature.trips.export.UnavailableTripShareHandoff
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -52,6 +62,11 @@ import org.koin.dsl.module
  * Brick 7 honesty: live location sharing has no desktop implementation in
  * this build; both contracts resolve to explicit unavailable
  * implementations — never a fake pin.
+ *
+ * Brick 8 honesty: destination search and route calculation have no desktop
+ * implementation in this build; the platform-support object reports
+ * unsupported, and both contracts resolve to explicit unavailable
+ * implementations — never a hardcoded place list or a fabricated route.
  */
 const val DESKTOP_LOCATION_UNAVAILABLE_REASON =
     "Desktop has no location integration in this build."
@@ -77,6 +92,15 @@ const val DESKTOP_RIDES_UNAVAILABLE_REASON =
 const val DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON =
     "Live location sharing is not available for the desktop target in this build."
 
+const val DESKTOP_DESTINATION_UNAVAILABLE_REASON =
+    "Destination search and route calculation are not available for the desktop target in this build."
+
+const val DESKTOP_TRIP_STORAGE_UNAVAILABLE_REASON =
+    "Local trip storage is not wired for the desktop target in this build."
+
+const val DESKTOP_TRIP_SHARE_UNAVAILABLE_REASON =
+    "Trip sharing is not available for the desktop target in this build."
+
 fun initKoinDesktop(logger: AppLogger = PrintAppLogger()) {
     startKoinIfAbsent {
         modules(
@@ -87,6 +111,9 @@ fun initKoinDesktop(logger: AppLogger = PrintAppLogger()) {
             groupsModule(logger),
             ridesModule(logger),
             liveMapModule(logger),
+            destinationModule(logger),
+            navigationModule(logger),
+            tripsModule(logger),
             desktopPlatformModule(),
         )
     }
@@ -109,4 +136,15 @@ internal fun desktopPlatformModule(): Module =
         // Live location unavailable (brick 7)
         single<LiveLocationRepository> { UnavailableLiveLocationRepository(DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON) }
         single<LocationStreamProvider> { UnavailableLocationStreamProvider(DESKTOP_LIVE_LOCATION_UNAVAILABLE_REASON) }
+        // Destination search + route preview unavailable (brick 8)
+        single<DestinationPlatformSupport> { UnavailableDestinationPlatformSupport(DESKTOP_DESTINATION_UNAVAILABLE_REASON) }
+        single<DestinationSearchRepository> { UnavailableDestinationSearchRepository(DESKTOP_DESTINATION_UNAVAILABLE_REASON) }
+        single<RouteProvider> { UnavailableRouteProvider(DESKTOP_DESTINATION_UNAVAILABLE_REASON) }
+        // Brick 9 (D-044): local trip storage is not wired for desktop in this
+        // build. Writes report an honest failure instead of a fake save. No
+        // trips can be recorded here anyway (no location provider).
+        single<LocalTripStorage> { UnavailableLocalTripStorage(DESKTOP_TRIP_STORAGE_UNAVAILABLE_REASON) }
+        // Brick 10 (D-045): no share-sheet handoff wired for desktop — the
+        // trip UI reports an honest unavailable reason instead of a share.
+        single<TripShareHandoff> { UnavailableTripShareHandoff(DESKTOP_TRIP_SHARE_UNAVAILABLE_REASON) }
     }

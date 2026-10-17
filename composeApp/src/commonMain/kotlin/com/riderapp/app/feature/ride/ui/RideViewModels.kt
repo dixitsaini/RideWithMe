@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
  */
 class RideViewModel(
     private val rideUseCases: RideUseCases,
+    private val navigationSession: com.riderapp.app.feature.navigation.domain.NavigationSession,
     private val logger: AppLogger,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = rideUseCases.authState
@@ -126,9 +127,18 @@ class RideViewModel(
         viewModelScope.launch { endCore(groupId) }
     }
 
-    /** Test/core twin of [endRide]: settles synchronously against a fake repository. */
+    /**
+     * Test/core twin of [endRide]: settles synchronously against a fake
+     * repository. Per the blueprint, ending a ride also ends any active
+     * navigation session and finalizes its trip first — the ride, the
+     * navigation session and the trip are distinct domains, but ending the
+     * ride closes the whole journey.
+     */
     suspend fun endCore(groupId: String) {
         updateLoaded { it.copy(ending = true, message = null) }
+        // Blueprint: End Ride cancels navigation + ends ride + finalizes trip.
+        // The session finalizes (and persists) its trip, then the ride ends.
+        navigationSession.end()
         val result = rideUseCases.endRide(groupId)
         result.fold(
             onSuccess = { ended ->

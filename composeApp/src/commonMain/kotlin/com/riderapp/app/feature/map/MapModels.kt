@@ -67,19 +67,33 @@ data class MapMarker(
 }
 
 /**
- * A typed polyline (future real route geometry only — brick 3 renders the
- * capability with zero fabricated routes).
+ * Visual role of a polyline so the renderer can keep the selected route
+ * distinguishable from its alternatives by more than colour alone (blueprint
+ * 01 §3.C: colour + width + pattern, never colour only).
+ */
+enum class MapPolylineKind {
+    /** The currently selected route: strongest weight and contrast. */
+    Selected,
+
+    /** A provider-returned alternative: lighter, thinner, dashed. */
+    Alternative,
+}
+
+/**
+ * A typed polyline. Rendering capability only — callers pass genuine route
+ * geometry (brick 8); fabricated/demo polylines remain forbidden.
  */
 data class MapPolyline(
     val id: String,
     val points: List<GeoPoint>,
+    val kind: MapPolylineKind = MapPolylineKind.Selected,
 ) {
     init {
         require(id.isNotBlank()) { "polyline id must not be blank" }
         require(points.isNotEmpty()) { "polyline must have at least one point" }
     }
 
-    override fun toString(): String = "MapPolyline(id=$id, points=${points.size}x GeoPoint(<redacted>))"
+    override fun toString(): String = "MapPolyline(id=$id, kind=$kind, points=${points.size}x GeoPoint(<redacted>))"
 }
 
 /** Semantic light/dark map styling, chosen from the app theme (never per-screen duplication). */

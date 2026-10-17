@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths for trip exports (brick 10): the share handoff
+     writes GPX files under cacheDir/exports only — app-private cache, never
+     external storage, never the trips store. -->
+<paths>
+    <cache-path
+        name="trip_exports"
+        path="exports/" />
+</paths>
